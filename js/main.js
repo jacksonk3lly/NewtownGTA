@@ -11,6 +11,7 @@ import { $, IN, OUT, isTouch, setStatus } from './config.js';
 import { loadOSM } from './data.js';
 import { hitsBuilding } from './geom.js';
 import { buildMap, drawBig, drawMini, mapOpen } from './map.js';
+import { updateAudio } from './audio.js';
 import { camera, renderer, scene, sun } from './render.js';
 import { buildRoadMeshes } from './roadmesh.js';
 import { groundMesh, indexRoadAreas } from './ground.js';
@@ -57,6 +58,7 @@ function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const [fx, fz] = updateCar(mapOpen ? 0 : dt);
   updateDetail(camera.position.x, camera.position.z);
+  updateAudio(dt, state.x, state.z, state.speed);
   let back = 11;
   while (back > 3 && hitsBuilding(state.x - fx * back, state.z - fz * back)) back -= 1;
   const cx = state.x - fx * back, cz = state.z - fz * back;

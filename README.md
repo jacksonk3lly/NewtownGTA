@@ -8,6 +8,7 @@ Play: https://jacksonk3lly.github.io/NewtownGTA/
 
 | File | What it does |
 | --- | --- |
+| `js/audio.js` | Procedural WebAudio ambience (wind, gulls, tui, traffic, engine); N = mute |
 | `index.html`, `css/style.css` | Page, HUD, touch controls, map overlay |
 | `js/main.js` | Startup order and the game loop |
 | `js/config.js` | Map area, origin, lat/lon ↔ metres |
