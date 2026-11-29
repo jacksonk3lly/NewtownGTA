@@ -3,28 +3,27 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-<title>Newtown: The Game (starter)</title>
+<title>Newtown: The Game</title>
 <style>
-  html,body{margin:0;height:100%;overflow:hidden;background:#9cc8e8;font:15px/1.4 system-ui,sans-serif;color:#fff}
+  html,body{margin:0;height:100%;overflow:hidden;background:#a9cdea;font:15px/1.4 system-ui,sans-serif;color:#fff}
   canvas{display:block;touch-action:none}
-  #hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none;text-shadow:0 1px 3px #0009}
+  #hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none;text-shadow:0 1px 3px #000a}
   #street{font-weight:700;font-size:18px}
   #status{position:fixed;inset:0;display:grid;place-items:center;background:#1d3b52;font-size:17px;text-align:center;padding:24px}
-  #pad{position:fixed;bottom:16px;left:0;right:0;display:none;justify-content:space-between;padding:0 16px;pointer-events:none}
+  #credits{position:fixed;bottom:4px;right:8px;font-size:10px;opacity:.75;pointer-events:none;text-shadow:0 1px 2px #000}
+  #pad{position:fixed;bottom:18px;left:0;right:0;display:none;justify-content:space-between;padding:0 16px;pointer-events:none}
   #pad div{display:flex;gap:10px}
-  #pad button{pointer-events:auto;width:64px;height:64px;border-radius:50%;border:0;background:#fff3;color:#fff;font-size:24px;backdrop-filter:blur(4px)}
-  #pad button.on{background:#fff7}
+  #pad button{pointer-events:auto;width:66px;height:66px;border-radius:50%;border:0;background:#fff3;color:#fff;font-size:24px;backdrop-filter:blur(4px);-webkit-user-select:none;user-select:none}
+  #pad button.on{background:#fff8}
 </style>
 <script type="importmap">
-{ "imports": {
-  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
-  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
-} }
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
 </script>
 </head>
 <body>
-<div id="status">Loading Newtown from OpenStreetMap…</div>
+<div id="status">Loading Newtown…</div>
 <div id="hud"><span id="street"></span><span id="speed"></span></div>
+<div id="credits">Map © OpenStreetMap contributors · Terrain: AWS Terrain Tiles (incl. LINZ CC BY 4.0)</div>
 <div id="pad">
   <div><button data-k="left">◀</button><button data-k="right">▶</button></div>
   <div><button data-k="back">▼</button><button data-k="fwd">▲</button></div>
@@ -32,83 +31,185 @@
 
 <script type="module">
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-// ---------- Config ----------
-// Bounding box around Newtown, Wellington (south, west, north, east)
-const BBOX = [-41.322, 174.770, -41.303, 174.788];
-// Spawn / projection origin: Riddiford St & Constable St
-const ORIGIN = { lat: -41.3127, lon: 174.7790 };
-const OVERPASS = [
-  'https://overpass-api.de/api/interpreter',
-  'https://overpass.kumi.systems/api/interpreter',
-];
+// ================= Config =================
+const BBOX = [-41.322, 174.770, -41.303, 174.788];   // S, W, N, E — Newtown, Wellington
+const ORIGIN = { lat: -41.3127, lon: 174.7790 };      // near Riddiford St
+const MARGIN = 900;                                   // terrain (hills) beyond the map area, metres
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const $ = id => document.getElementById(id);
+const setStatus = m => { const s = $('status'); if (s) s.textContent = m; };
 
-// ---------- Projection: lat/lon -> local metres (x = east, z = -north) ----------
-const R = 6378137, cosLat = Math.cos(ORIGIN.lat * Math.PI / 180);
-const toXZ = (lat, lon) => [
-  (lon - ORIGIN.lon) * Math.PI / 180 * R * cosLat,
-  -(lat - ORIGIN.lat) * Math.PI / 180 * R,
-];
+// ================= Projection =================
+const R = 6378137, D2R = Math.PI / 180, cosLat = Math.cos(ORIGIN.lat * D2R);
+const toXZ = (lat, lon) => [(lon - ORIGIN.lon) * D2R * R * cosLat, -(lat - ORIGIN.lat) * D2R * R];
+const toLatLon = (x, z) => [ORIGIN.lat - z / R / D2R, ORIGIN.lon + x / (R * cosLat) / D2R];
+const [bS, bW, bN, bE] = BBOX;
+const [inMinX, inMinZ] = toXZ(bN, bW), [inMaxX, inMaxZ] = toXZ(bS, bE);
+const IN = { minX: inMinX, maxX: inMaxX, minZ: inMinZ, maxZ: inMaxZ, w: inMaxX - inMinX, d: inMaxZ - inMinZ };
+const OUT = { minX: IN.minX - MARGIN, maxX: IN.maxX + MARGIN, minZ: IN.minZ - MARGIN, maxZ: IN.maxZ + MARGIN };
 
-// ---------- Fetch OSM ----------
+// ================= Data loading =================
 async function loadOSM() {
-  const [s, w, n, e] = BBOX;
-  const q = `[out:json][timeout:60];(way["building"](${s},${w},${n},${e});way["highway"](${s},${w},${n},${e}););out geom;`;
+  const b = `${bS},${bW},${bN},${bE}`;
+  const q = `[out:json][timeout:90];(way["building"](${b});way["highway"](${b});way["landuse"](${b});` +
+    `way["leisure"](${b});way["natural"](${b});way["amenity"="parking"](${b});node["natural"="tree"](${b}););out geom;`;
   for (const url of OVERPASS) {
     try {
       const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q) });
       if (r.ok) return (await r.json()).elements;
-    } catch (err) { console.warn(url, err); }
+    } catch (e) { console.warn(url, e); }
   }
-  throw new Error('Could not reach the Overpass API');
+  throw new Error('Could not reach the OpenStreetMap (Overpass) server');
 }
 
-// ---------- Scene ----------
-const renderer = new THREE.WebGLRenderer({ antialias: !isTouch });
+let heightAt = () => 0;
+async function loadTerrain() {
+  const Z = 15, n = 2 ** Z;
+  const tx = lon => (lon + 180) / 360 * n;
+  const ty = lat => { const r = lat * D2R; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n; };
+  const [latN, lonW] = toLatLon(OUT.minX, OUT.minZ), [latS, lonE] = toLatLon(OUT.maxX, OUT.maxZ);
+  const x0 = Math.floor(tx(lonW)), x1 = Math.floor(tx(lonE)), y0 = Math.floor(ty(latN)), y1 = Math.floor(ty(latS));
+  const cw = (x1 - x0 + 1) * 256, ch = (y1 - y0 + 1) * 256;
+  const cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+  const ctx = cv.getContext('2d', { willReadFrequently: true });
+  const jobs = [];
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) jobs.push(new Promise((res, rej) => {
+    const img = new Image(); img.crossOrigin = 'anonymous';
+    img.onload = () => { ctx.drawImage(img, (x - x0) * 256, (y - y0) * 256); res(); };
+    img.onerror = () => rej(new Error('terrain tile failed'));
+    img.src = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${Z}/${x}/${y}.png`;
+  }));
+  await Promise.all(jobs);
+  const px = ctx.getImageData(0, 0, cw, ch).data;
+  const ePx = (i, j) => {
+    i = Math.max(0, Math.min(cw - 1, i)); j = Math.max(0, Math.min(ch - 1, j));
+    const k = (j * cw + i) * 4; return px[k] * 256 + px[k + 1] + px[k + 2] / 256 - 32768;
+  };
+  const elev = (lat, lon) => {
+    const fx = (tx(lon) - x0) * 256 - 0.5, fy = (ty(lat) - y0) * 256 - 0.5;
+    const i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j;
+    return (ePx(i, j) * (1 - u) + ePx(i + 1, j) * u) * (1 - v) + (ePx(i, j + 1) * (1 - u) + ePx(i + 1, j + 1) * u) * v;
+  };
+  const h0 = elev(ORIGIN.lat, ORIGIN.lon), GS = 4;
+  const gw = Math.ceil((OUT.maxX - OUT.minX) / GS) + 1, gd = Math.ceil((OUT.maxZ - OUT.minZ) / GS) + 1;
+  const grid = new Float32Array(gw * gd);
+  for (let j = 0; j < gd; j++) for (let i = 0; i < gw; i++) {
+    const [lat, lon] = toLatLon(OUT.minX + i * GS, OUT.minZ + j * GS);
+    grid[j * gw + i] = elev(lat, lon) - h0;
+  }
+  heightAt = (x, z) => {
+    const fx = Math.max(0, Math.min(gw - 1.001, (x - OUT.minX) / GS)), fz = Math.max(0, Math.min(gd - 1.001, (z - OUT.minZ) / GS));
+    const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * gw + i;
+    return (grid[k] * (1 - u) + grid[k + 1] * u) * (1 - v) + (grid[k + gw] * (1 - u) + grid[k + gw + 1] * u) * v;
+  };
+}
+
+// ================= Renderer / scene =================
+const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
-renderer.shadowMap.enabled = !isTouch;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.95;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
+const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9cc8e8);
-scene.fog = new THREE.Fog(0x9cc8e8, 150, 700);
-const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.5, 2000);
+scene.fog = new THREE.Fog(0xcfe0ea, 250, 1400);
+const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 3000);
 
-scene.add(new THREE.HemisphereLight(0xdff0ff, 0x556644, 1.1));
-const sun = new THREE.DirectionalLight(0xfff2dd, 1.6);
+function canvasTex(w, h, draw) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = maxAniso;
+  return t;
+}
+scene.background = canvasTex(2, 256, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0, '#5e9bd6'); gr.addColorStop(0.6, '#a9cdea'); gr.addColorStop(1, '#dfeaf0');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+});
+
+scene.add(new THREE.HemisphereLight(0xdbeeff, 0x6b6450, 2.2));
+const sun = new THREE.DirectionalLight(0xfff0d8, 3.2);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, far: 400 });
+sun.shadow.mapSize.set(isTouch ? 1024 : 2048, isTouch ? 1024 : 2048);
+Object.assign(sun.shadow.camera, { left: -90, right: 90, top: 90, bottom: -90, near: 1, far: 500 });
+sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.05;
 scene.add(sun, sun.target);
 
-const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2),
-  new THREE.MeshLambertMaterial({ color: 0x7a9a5c })
-);
-ground.receiveShadow = true;
-scene.add(ground);
+// ================= Textures =================
+function windowAt(g, x, y, w, h) {
+  g.fillStyle = '#fbfbfb'; g.fillRect(x - 5, y - 5, w + 10, h + 12);
+  const gr = g.createLinearGradient(x, y, x + w, y + h);
+  gr.addColorStop(0, '#60788a'); gr.addColorStop(1, '#1c262e');
+  g.fillStyle = gr; g.fillRect(x, y, w, h);
+  g.fillStyle = '#fbfbfb'; g.fillRect(x + w / 2 - 2, y, 4, h); g.fillRect(x, y + h * 0.35 - 2, w, 4);
+}
+// 256px = 3m x 3m, weatherboards + sash window
+const texHouse = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#f2f2f2'; g.fillRect(0, 0, w, h);
+  for (let y = 0; y < h; y += 16) { g.fillStyle = '#cfcfcf'; g.fillRect(0, y + 12, w, 4); g.fillStyle = '#ffffff'; g.fillRect(0, y, w, 2); }
+  windowAt(g, 86, 60, 84, 118);
+});
+// 256 x 512 = 5m wide x 6m tall: shopfront, verandah, upstairs windows
+const texShop = canvasTex(256, 512, (g, w, h) => {
+  g.fillStyle = '#ececec'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#2a2a2a'; g.fillRect(8, 284, 240, 200);
+  const gr = g.createLinearGradient(0, 290, 0, 478); gr.addColorStop(0, '#26313a'); gr.addColorStop(1, '#5d7484');
+  g.fillStyle = gr; g.fillRect(14, 290, 228, 188);
+  g.fillStyle = '#2a2a2a'; g.fillRect(126, 290, 4, 188);
+  g.fillStyle = '#3b3b3b'; g.fillRect(0, 228, w, 42); g.fillStyle = '#5a5a5a'; g.fillRect(0, 264, w, 6);
+  windowAt(g, 40, 66, 60, 108); windowAt(g, 156, 66, 60, 108);
+});
+// 256px = 4m x 3.2m floor: concrete + ribbon window
+const texBig = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#e4e2dc'; g.fillRect(0, 0, w, h);
+  const gr = g.createLinearGradient(0, 70, 0, 190); gr.addColorStop(0, '#3a4954'); gr.addColorStop(1, '#6f8696');
+  g.fillStyle = gr; g.fillRect(14, 70, 228, 112);
+  g.fillStyle = '#d0d0d0'; for (let x = 14; x <= 242; x += 57) g.fillRect(x - 2, 70, 4, 112);
+  g.fillStyle = '#c6c3bb'; g.fillRect(0, 0, w, 8);
+});
+// 128px = 1m of corrugated iron, ribs run down the slope
+const texIron = canvasTex(128, 128, (g, w, h) => {
+  for (let x = 0; x < w; x++) {
+    const s = 0.5 + 0.5 * Math.cos(x / w * Math.PI * 2 * 13), c = Math.round(195 + 55 * s);
+    g.fillStyle = `rgb(${c},${c},${c})`; g.fillRect(x, 0, 1, h);
+  }
+});
+const texFlat = canvasTex(128, 128, (g, w, h) => {
+  g.fillStyle = '#cfcfcf'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 700; i++) { const c = 175 + Math.random() * 60 | 0; g.fillStyle = `rgb(${c},${c},${c})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
+});
 
-// ---------- Spatial grid (for collisions + street names) ----------
-const CELL = 25;
-const grid = new Map();
-const key = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
-function addToGrid(minX, minZ, maxX, maxZ, item) {
-  for (let i = Math.floor(minX / CELL); i <= Math.floor(maxX / CELL); i++)
-    for (let j = Math.floor(minZ / CELL); j <= Math.floor(maxZ / CELL); j++) {
-      const k = `${i},${j}`;
-      if (!grid.has(k)) grid.set(k, []);
-      grid.get(k).push(item);
+const lam = map => new THREE.MeshLambertMaterial({ map, vertexColors: true, side: THREE.DoubleSide });
+const MATS = { house: lam(texHouse), shop: lam(texShop), big: lam(texBig), iron: lam(texIron), flat: lam(texFlat) };
+const buckets = Object.fromEntries(Object.keys(MATS).map(k => [k, { p: [], n: [], u: [], c: [] }]));
+
+function tri(b, A, B, C, uA, uB, uC, col) {
+  const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];
+  let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+  const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+  b.p.push(A[0], A[1], A[2], B[0], B[1], B[2], C[0], C[1], C[2]);
+  b.u.push(uA[0], uA[1], uB[0], uB[1], uC[0], uC[1]);
+  for (let i = 0; i < 3; i++) { b.n.push(nx, ny, nz); b.c.push(col.r, col.g, col.b); }
+}
+
+// ================= Spatial grid =================
+const CELL = 25, grid = new Map();
+function addToGrid(x0, z0, x1, z1, item) {
+  for (let i = Math.floor(x0 / CELL); i <= Math.floor(x1 / CELL); i++)
+    for (let j = Math.floor(z0 / CELL); j <= Math.floor(z1 / CELL); j++) {
+      const k = i + ',' + j; if (!grid.has(k)) grid.set(k, []); grid.get(k).push(item);
     }
 }
 function nearby(x, z) {
   const out = [], ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
-  for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
-    const c = grid.get(`${i},${j}`); if (c) out.push(...c);
-  }
+  for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) { const c = grid.get(i + ',' + j); if (c) out.push(...c); }
   return out;
 }
 function pointInPoly(x, z, pts) {
@@ -119,135 +220,183 @@ function pointInPoly(x, z, pts) {
   }
   return inside;
 }
+const hitsBuilding = (x, z) => nearby(x, z).some(it => it.type === 'b' && pointInPoly(x, z, it.pts));
+const isClosed = w => { const g = w.geometry; if (!g || g.length < 4) return false; const a = g[0], b = g[g.length - 1]; return a.lat === b.lat && a.lon === b.lon; };
+const ring = w => w.geometry.slice(0, -1).map(p => toXZ(p.lat, p.lon));
+const polyArea = pts => { let a = 0; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += (pts[j][0] + pts[i][0]) * (pts[j][1] - pts[i][1]); return Math.abs(a / 2); };
 
-// ---------- Buildings ----------
-const PALETTE = [0xf4e9d8, 0xe8d3b9, 0xc9dbe8, 0xf2c9b8, 0xd8e6c9, 0xf0e0a8, 0xe0c8e0, 0xffffff, 0xb8cfd8];
-function buildingHeight(t) {
-  if (t.height) return parseFloat(t.height) || 6;
-  if (t['building:levels']) return parseFloat(t['building:levels']) * 3 + 1;
-  return ({ house: 5.5, detached: 5.5, semidetached_house: 5.5, terrace: 6, residential: 6,
-    apartments: 12, hospital: 18, commercial: 8, retail: 7, church: 10, school: 7,
-    garage: 2.6, garages: 2.6, shed: 2.4, roof: 3 })[t.building] ?? 6;
+// ================= Buildings =================
+const HOUSE_WALL = ['#f3efe6', '#efe4cc', '#cddce3', '#bccbaa', '#e2c2a8', '#f1dc96', '#a9c0d2', '#7f9c84', '#c96a55', '#ffffff', '#e9e1d3', '#d8c7e0'];
+const ROOFS = ['#9e3b2e', '#3f5a45', '#3a3d40', '#8a8f93', '#7a2a24', '#4a6b6a', '#b8bcbc', '#5c4a3a', '#2f4a5e'];
+const SHOP_WALL = ['#efe9dd', '#d9c7a7', '#c4d1d8', '#e7d2b8', '#f4f1ea', '#b9a58a', '#d7a68f', '#9fb7a6'];
+const BIG_WALL = ['#e8e6e0', '#d8d4cb', '#cfd6da', '#e6dccb'];
+const pick = (arr, id, salt) => new THREE.Color(arr[((id % 1000003) * 9301 + salt * 49297) % 233280 % arr.length]);
+
+function classify(t, area) {
+  const b = t.building, lv = parseFloat(t['building:levels']) || 0;
+  if (['garage', 'garages', 'shed', 'carport', 'roof', 'hut', 'greenhouse'].includes(b)) return 'shed';
+  if (['commercial', 'retail', 'shop', 'supermarket', 'office'].includes(b) || t.shop || t.amenity) return 'shop';
+  if (['house', 'detached', 'semidetached_house', 'terrace', 'bungalow', 'residential'].includes(b) && lv <= 2) return area < 400 ? 'house' : 'big';
+  if (b === 'yes' && area < 200 && lv <= 2) return 'house';
+  return 'big';
+}
+function walls(b, pts, base, ground, top, us, vs, col) {
+  let acc = 0;
+  const vb = (base - ground) / vs, vt = (top - ground) / vs;
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % pts.length], L = Math.hypot(bx - ax, bz - az);
+    if (L < 0.05) continue;
+    const u0 = acc / us, u1 = (acc + L) / us; acc += L;
+    const A = [ax, base, az], B = [bx, base, bz], C = [bx, top, bz], D = [ax, top, az];
+    tri(b, A, B, C, [u0, vb], [u1, vb], [u1, vt], col);
+    tri(b, A, C, D, [u0, vb], [u1, vt], [u0, vt], col);
+  }
+}
+function flatRoof(b, pts, y, col) {
+  let tris;
+  try { tris = THREE.ShapeUtils.triangulateShape(pts.map(([x, z]) => new THREE.Vector2(x, z)), []); } catch { return; }
+  for (const [i, j, k] of tris) {
+    const P = [pts[i], pts[j], pts[k]];
+    tri(b, [P[0][0], y, P[0][1]], [P[1][0], y, P[1][1]], [P[2][0], y, P[2][1]],
+      [P[0][0] / 6, P[0][1] / 6], [P[1][0] / 6, P[1][1] / 6], [P[2][0] / 6, P[2][1] / 6], col);
+  }
+}
+function obb(pts) {
+  let best = null;
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % pts.length], L = Math.hypot(bx - ax, bz - az);
+    if (L < 0.5) continue;
+    const ux = (bx - ax) / L, uz = (bz - az) / L;
+    let mnU = Infinity, mxU = -Infinity, mnV = Infinity, mxV = -Infinity;
+    for (const [x, z] of pts) {
+      const u = x * ux + z * uz, v = -x * uz + z * ux;
+      if (u < mnU) mnU = u; if (u > mxU) mxU = u; if (v < mnV) mnV = v; if (v > mxV) mxV = v;
+    }
+    const area = (mxU - mnU) * (mxV - mnV);
+    if (!best || area < best.area) best = { area, ux, uz, cu: (mnU + mxU) / 2, cv: (mnV + mxV) / 2, a: (mxU - mnU) / 2, b: (mxV - mnV) / 2 };
+  }
+  if (!best) return null;
+  const { ux, uz, cu, cv } = best;
+  let a = best.a, b = best.b, U = [ux, uz], V = [-uz, ux];
+  if (b > a) { [a, b] = [b, a]; [U, V] = [V, U]; }
+  return { cx: cu * ux - cv * uz, cz: cu * uz + cv * ux, U, V, a, b };
+}
+function hipRoof(bk, o, y, col) {
+  const a = o.a + 0.35, b = o.b + 0.35, r = b * 0.55, ra = a - b, slope = Math.hypot(b, r);
+  const P = (s, t, h) => [o.cx + o.U[0] * s + o.V[0] * t, h, o.cz + o.U[1] * s + o.V[1] * t];
+  const p1 = P(a, b, y), p2 = P(-a, b, y), p3 = P(-a, -b, y), p4 = P(a, -b, y), r1 = P(ra, 0, y + r), r2 = P(-ra, 0, y + r);
+  const L = (s, t) => [s, (b - Math.abs(t)) / b * slope];          // long faces
+  const E = (s, t) => [t, (a - Math.abs(s)) / b * slope];          // hip ends
+  tri(bk, p1, p2, r2, L(a, b), L(-a, b), L(-ra, 0), col); tri(bk, p1, r2, r1, L(a, b), L(-ra, 0), L(ra, 0), col);
+  tri(bk, p3, p4, r1, L(-a, -b), L(a, -b), L(ra, 0), col); tri(bk, p3, r1, r2, L(-a, -b), L(ra, 0), L(-ra, 0), col);
+  tri(bk, p4, p1, r1, E(a, -b), E(a, b), E(ra, 0), col); tri(bk, p2, p3, r2, E(-a, b), E(-a, -b), E(-ra, 0), col);
 }
 function makeBuildings(ways) {
-  const geoms = [], col = new THREE.Color();
+  let count = 0;
   for (const w of ways) {
-    const g = w.geometry;
-    if (!g || g.length < 4) continue;
-    const a = g[0], b = g[g.length - 1];
-    if (a.lat !== b.lat || a.lon !== b.lon) continue; // not closed
-    const pts = g.slice(0, -1).map(p => toXZ(p.lat, p.lon));
-    const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
-    const h = buildingHeight(w.tags);
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
-    geo.rotateX(-Math.PI / 2);
-    col.setHex(PALETTE[w.id % PALETTE.length]);
-    const n = geo.attributes.position.count, c = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
-    geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
-    geoms.push(geo);
+    if (!isClosed(w) || w.tags.building === 'no') continue;
+    const pts = ring(w), area = polyArea(pts);
+    if (area < 4) continue;
+    const hs = pts.map(([x, z]) => heightAt(x, z)), gMin = Math.min(...hs), gMax = Math.max(...hs), base = gMin - 0.6;
+    const t = w.tags, lv = parseFloat(t['building:levels']) || 0, ht = parseFloat(t.height) || 0, kind = classify(t, area);
+    if (kind === 'house') {
+      const top = gMax + (lv ? lv * 2.8 : 3.1);
+      walls(buckets.house, pts, base, gMax, top, 3, 3, pick(HOUSE_WALL, w.id, 1));
+      const o = obb(pts);
+      if (o) hipRoof(buckets.iron, o, top, pick(ROOFS, w.id, 2)); else flatRoof(buckets.iron, pts, top, pick(ROOFS, w.id, 2));
+    } else if (kind === 'shed') {
+      const top = gMax + 2.4;
+      walls(buckets.house, pts, base, gMax, top, 3, 3, pick(BIG_WALL, w.id, 3));
+      flatRoof(buckets.iron, pts, top, pick(ROOFS, w.id, 2));
+    } else {
+      const h = ht || (lv ? lv * 3.3 + 0.5 : kind === 'shop' ? 6.5 : 8), top = gMax + h;
+      if (kind === 'shop' || h <= 9) walls(buckets.shop, pts, base, gMax, top, 5, 6, pick(SHOP_WALL, w.id, 4));
+      else walls(buckets.big, pts, base, gMax, top, 4, 3.2, pick(BIG_WALL, w.id, 5));
+      flatRoof(buckets.flat, pts, top, pick(BIG_WALL, w.id, 6));
+    }
     const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
     addToGrid(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), { type: 'b', pts });
+    count++;
   }
-  if (!geoms.length) return;
-  const mesh = new THREE.Mesh(mergeGeometries(geoms), new THREE.MeshLambertMaterial({ vertexColors: true }));
-  mesh.castShadow = mesh.receiveShadow = true;
-  scene.add(mesh);
+  for (const k in buckets) {
+    const b = buckets[k]; if (!b.p.length) continue;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
+    const m = new THREE.Mesh(g, MATS[k]); m.castShadow = m.receiveShadow = true; scene.add(m);
+  }
+  return count;
 }
 
-// ---------- Roads ----------
-const ROAD_W = { primary: 11, secondary: 10, tertiary: 8, residential: 6.5, unclassified: 6,
-  living_street: 5, service: 3.5, footway: 1.8, path: 1.6, steps: 1.6, pedestrian: 4, cycleway: 2 };
-const FOOT = new Set(['footway', 'path', 'steps', 'pedestrian', 'cycleway']);
+// ================= Ground: roads, footpaths, parks painted onto the terrain =================
+const ROAD_W = { primary: 11, secondary: 10, tertiary: 8.5, residential: 6.5, unclassified: 6, living_street: 5,
+  service: 3.5, footway: 1.8, path: 1.6, steps: 1.6, pedestrian: 4, cycleway: 2 };
+const FOOT = new Set(['footway', 'path', 'steps', 'pedestrian', 'cycleway', 'track', 'bridleway']);
+function groundTexture(ways, size) {
+  const S = size / Math.max(IN.w, IN.d), cw = Math.round(IN.w * S), ch = Math.round(IN.d * S);
+  return canvasTex(cw, ch, g => {
+    g.fillStyle = '#7d9856'; g.fillRect(0, 0, cw, ch);
+    for (let i = 0; i < cw * ch / 300; i++) {
+      g.fillStyle = Math.random() < 0.5 ? '#738d4f' : '#89a460';
+      g.fillRect(Math.random() * cw, Math.random() * ch, 1 + Math.random() * 3, 1 + Math.random() * 3);
+    }
+    const path = (geom, close) => {
+      g.beginPath();
+      geom.forEach((p, i) => { const [x, z] = toXZ(p.lat, p.lon), X = (x - IN.minX) * S, Y = (z - IN.minZ) * S; i ? g.lineTo(X, Y) : g.moveTo(X, Y); });
+      if (close) g.closePath();
+    };
+    const FILLS = [
+      [t => ['grass', 'meadow', 'village_green', 'recreation_ground', 'cemetery'].includes(t.landuse) || ['park', 'garden', 'playground'].includes(t.leisure), '#86a85c'],
+      [t => ['pitch', 'golf_course', 'sports_centre'].includes(t.leisure), '#94bc66'],
+      [t => t.landuse === 'forest' || ['wood', 'scrub', 'heath'].includes(t.natural), '#4d6c37'],
+      [t => ['commercial', 'retail', 'industrial'].includes(t.landuse), '#a8a49a'],
+      [t => t.amenity === 'parking', '#8e8d88'],
+      [t => t.natural === 'water', '#5d86a6'],
+    ];
+    for (const [test, color] of FILLS) {
+      g.fillStyle = color;
+      for (const w of ways) if (!w.tags.building && !w.tags.highway && isClosed(w) && test(w.tags)) { path(w.geometry, true); g.fill(); }
+    }
+    g.lineCap = g.lineJoin = 'round';
+    const roads = ways.filter(w => w.tags.highway);
+    const wOf = t => ROAD_W[t] ?? (FOOT.has(t) ? 1.6 : 5);
+    for (const w of roads) {                                // footpaths either side of streets + footways
+      const t = w.tags.highway, sw = FOOT.has(t) ? wOf(t) : t === 'service' ? 0 : wOf(t) + 5.5;
+      if (!sw) continue; g.strokeStyle = '#c4bfb4'; g.lineWidth = sw * S; path(w.geometry); g.stroke();
+    }
+    for (const w of roads) { const t = w.tags.highway; if (FOOT.has(t)) continue; g.strokeStyle = '#8c887f'; g.lineWidth = (wOf(t) + 0.5) * S; path(w.geometry); g.stroke(); }
+    for (const w of roads) { const t = w.tags.highway; if (FOOT.has(t)) continue; g.strokeStyle = '#4a4c50'; g.lineWidth = wOf(t) * S; path(w.geometry); g.stroke(); }
+    g.setLineDash([3 * S, 5 * S]); g.strokeStyle = '#ebe7da'; g.lineWidth = Math.max(1, 0.15 * S);
+    for (const w of roads) if (wOf(w.tags.highway) >= 8) { path(w.geometry); g.stroke(); }
+    g.setLineDash([]);
+  });
+}
+function terrainMesh(ext, step, yOff, material) {
+  const w = ext.maxX - ext.minX, d = ext.maxZ - ext.minZ;
+  const g = new THREE.PlaneGeometry(w, d, Math.ceil(w / step), Math.ceil(d / step))
+    .rotateX(-Math.PI / 2).translate(ext.minX + w / 2, 0, ext.minZ + d / 2);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, heightAt(p.getX(i), p.getZ(i)) + yOff);
+  g.computeVertexNormals();
+  const m = new THREE.Mesh(g, material); m.receiveShadow = true; scene.add(m);
+}
+
+// ================= Street names + spawn =================
 let spawn = null;
-function makeRoads(ways) {
-  const road = [], foot = [];
-  // Spawn on the Riddiford St segment nearest the origin (fallback: any named road)
+function indexRoads(roads) {
   let bestD = Infinity;
-  for (const w of ways) {
-    const name = w.tags.name || '';
-    if (FOOT.has(w.tags.highway) || !name) continue;
-    const bias = name === 'Riddiford Street' ? 0 : 1e6;
-    const pts = w.geometry.map(p => toXZ(p.lat, p.lon));
+  for (const w of roads) {
+    const name = w.tags.name; if (!name || FOOT.has(w.tags.highway)) continue;
+    const pts = w.geometry.map(p => toXZ(p.lat, p.lon)), bias = name === 'Riddiford Street' ? 0 : 1e6;
     for (let i = 1; i < pts.length; i++) {
-      const mx = (pts[i][0] + pts[i - 1][0]) / 2, mz = (pts[i][1] + pts[i - 1][1]) / 2;
-      const d = Math.hypot(mx, mz) + bias;
-      if (d < bestD) {
-        bestD = d;
-        const dx = pts[i][0] - pts[i - 1][0], dz = pts[i][1] - pts[i - 1][1];
-        spawn = { x: mx, z: mz, heading: Math.atan2(-dx, -dz) };
-      }
-    }
-  }
-  const quad = (arr, ax, az, bx, bz, hw, y) => {
-    const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1;
-    const nx = -dz / L * hw, nz = dx / L * hw;
-    arr.push(ax + nx, y, az + nz, bx + nx, y, bz + nz, bx - nx, y, bz - nz,
-             ax + nx, y, az + nz, bx - nx, y, bz - nz, ax - nx, y, az - nz);
-  };
-  const disc = (arr, x, z, r, y) => {
-    for (let i = 0; i < 8; i++) {
-      const a1 = i / 8 * Math.PI * 2, a2 = (i + 1) / 8 * Math.PI * 2;
-      arr.push(x, y, z, x + Math.cos(a2) * r, y, z + Math.sin(a2) * r, x + Math.cos(a1) * r, y, z + Math.sin(a1) * r);
-    }
-  };
-  for (const w of ways) {
-    const t = w.tags.highway, wd = ROAD_W[t] ?? 5;
-    const isFoot = FOOT.has(t), arr = isFoot ? foot : road, y = isFoot ? 0.04 : 0.06;
-    const pts = w.geometry.map(p => toXZ(p.lat, p.lon));
-    for (let i = 0; i < pts.length; i++) {
-      disc(arr, pts[i][0], pts[i][1], wd / 2, y);
-      if (i === 0) continue;
       const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
-      quad(arr, ax, az, bx, bz, wd / 2, y);
-      if (w.tags.name && !isFoot)
-        addToGrid(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz),
-          { type: 'r', ax, az, bx, bz, name: w.tags.name });
+      addToGrid(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), { type: 'r', ax, az, bx, bz, name });
+      const d = Math.hypot((ax + bx) / 2, (az + bz) / 2) + bias;
+      if (d < bestD) { bestD = d; spawn = { x: (ax + bx) / 2, z: (az + bz) / 2, heading: Math.atan2(-(bx - ax), -(bz - az)) }; }
     }
   }
-  for (const [arr, color] of [[road, 0x3b3d42], [foot, 0xb9b2a4]]) {
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
-    geo.computeVertexNormals();
-    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
-    m.receiveShadow = true;
-    scene.add(m);
-  }
-}
-
-// ---------- Car ----------
-const car = new THREE.Group();
-const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.8, 4.2), new THREE.MeshLambertMaterial({ color: 0xd8342c }));
-body.position.y = 0.75;
-const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 2), new THREE.MeshLambertMaterial({ color: 0x223344 }));
-cabin.position.set(0, 1.45, 0.3);
-car.add(body, cabin);
-const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.3, 12).rotateZ(Math.PI / 2);
-const wheelMat = new THREE.MeshLambertMaterial({ color: 0x111111 });
-for (const [x, z] of [[-0.95, -1.4], [0.95, -1.4], [-0.95, 1.4], [0.95, 1.4]]) {
-  const wh = new THREE.Mesh(wheelGeo, wheelMat); wh.position.set(x, 0.38, z); car.add(wh);
-}
-car.traverse(o => { if (o.isMesh) o.castShadow = true; });
-scene.add(car);
-
-const state = { x: 0, z: 0, heading: 0, speed: 0 };
-const keys = { fwd: false, back: false, left: false, right: false };
-const KEYMAP = { KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back',
-  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
-addEventListener('keydown', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = true; });
-addEventListener('keyup', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
-if (isTouch) {
-  $('pad').style.display = 'flex';
-  for (const b of document.querySelectorAll('#pad button')) {
-    const set = v => e => { e.preventDefault(); keys[b.dataset.k] = v; b.classList.toggle('on', v); };
-    b.addEventListener('pointerdown', set(true));
-    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, set(false));
-  }
-}
-
-function hitsBuilding(x, z) {
-  for (const it of nearby(x, z)) if (it.type === 'b' && pointInPoly(x, z, it.pts)) return true;
-  return false;
 }
 function nearestStreet(x, z) {
   let best = null, bd = 14;
@@ -261,65 +410,134 @@ function nearestStreet(x, z) {
   return best;
 }
 
+// ================= Trees =================
+function makeTrees(els) {
+  const spots = [], MAX = isTouch ? 1800 : 6000;
+  for (const e of els) if (e.type === 'node' && e.tags?.natural === 'tree') spots.push(toXZ(e.lat, e.lon));
+  for (const w of els) {
+    if (w.type !== 'way' || !w.tags || !isClosed(w)) continue;
+    const t = w.tags;
+    const dens = (t.landuse === 'forest' || ['wood', 'scrub'].includes(t.natural)) ? 1 / 45 : ['park', 'garden'].includes(t.leisure) ? 1 / 350 : 0;
+    if (!dens) continue;
+    const pts = ring(w), xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+    const n = Math.min(polyArea(pts) * dens, 2000);
+    for (let k = 0, placed = 0; k < n * 4 && placed < n; k++) {
+      const x = x0 + Math.random() * (x1 - x0), z = z0 + Math.random() * (z1 - z0);
+      if (pointInPoly(x, z, pts) && !hitsBuilding(x, z)) { spots.push([x, z]); placed++; }
+    }
+  }
+  for (let i = spots.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [spots[i], spots[j]] = [spots[j], spots[i]]; }
+  const list = spots.slice(0, MAX), N = list.length; if (!N) return;
+  const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial(), N);
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.25, 1, 5), new THREE.MeshLambertMaterial({ color: 0x5a4632 }), N);
+  const GREENS = ['#3d5e2e', '#4f7236', '#5e7f3c', '#36502a', '#6b8a44', '#47663a'].map(c => new THREE.Color(c));
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  list.forEach(([x, z], i) => {
+    const h = heightAt(x, z), th = 1.5 + Math.random() * 2.5, cr = 1.8 + Math.random() * 2.4;
+    m.compose(new THREE.Vector3(x, h + th / 2, z), q.identity(), new THREE.Vector3(1, th, 1)); trunks.setMatrixAt(i, m);
+    e.set(0, Math.random() * 6.28, 0); q.setFromEuler(e);
+    m.compose(new THREE.Vector3(x, h + th + cr * 0.6, z), q, new THREE.Vector3(cr, cr * (0.9 + Math.random() * 0.4), cr));
+    crowns.setMatrixAt(i, m); crowns.setColorAt(i, GREENS[i % GREENS.length]);
+  });
+  for (const t of [crowns, trunks]) { t.castShadow = true; t.receiveShadow = true; scene.add(t); }
+}
+
+// ================= Car =================
+const car = new THREE.Group(); car.rotation.order = 'YXZ';
+const box = (w, h, d, color, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshLambertMaterial({ color })); b.position.set(x, y, z); b.castShadow = true; car.add(b); return b; };
+box(1.9, 0.62, 4.3, 0xc8302a, 0, 0.66, 0);
+box(1.66, 0.58, 2.2, 0x1f2a33, 0, 1.24, 0.2);
+box(1.7, 0.06, 2.0, 0xc8302a, 0, 1.55, 0.2);
+box(1.95, 0.25, 0.2, 0x2b2b2b, 0, 0.45, -2.15); box(1.95, 0.25, 0.2, 0x2b2b2b, 0, 0.45, 2.15);
+box(0.4, 0.14, 0.05, 0xfff6d0, -0.62, 0.78, -2.16); box(0.4, 0.14, 0.05, 0xfff6d0, 0.62, 0.78, -2.16);
+box(0.4, 0.14, 0.05, 0xff2a1a, -0.62, 0.78, 2.16); box(0.4, 0.14, 0.05, 0xff2a1a, 0.62, 0.78, 2.16);
+const wheelGeo = new THREE.CylinderGeometry(0.36, 0.36, 0.28, 14).rotateZ(Math.PI / 2), wheelMat = new THREE.MeshLambertMaterial({ color: 0x151515 });
+for (const [x, z] of [[-0.92, -1.38], [0.92, -1.38], [-0.92, 1.38], [0.92, 1.38]]) { const w = new THREE.Mesh(wheelGeo, wheelMat); w.position.set(x, 0.36, z); w.castShadow = true; car.add(w); }
+scene.add(car);
+
+const state = { x: 0, z: 0, heading: 0, speed: 0, y: 0 };
+const keys = { fwd: false, back: false, left: false, right: false };
+const KEYMAP = { KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back', KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
+addEventListener('keydown', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = true; });
+addEventListener('keyup', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
+if (isTouch) {
+  $('pad').style.display = 'flex';
+  for (const b of document.querySelectorAll('#pad button')) {
+    const set = v => e => { e.preventDefault(); keys[b.dataset.k] = v; b.classList.toggle('on', v); };
+    b.addEventListener('pointerdown', set(true));
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, set(false));
+  }
+}
+
 function updateCar(dt) {
-  const MAX = 22, ACC = 14, BRAKE = 26, DRAG = 0.6;
+  const MAX = 24, ACC = 13, BRAKE = 26, DRAG = 0.5;
+  const fx = -Math.sin(state.heading), fz = -Math.cos(state.heading);
+  const hF = heightAt(state.x + fx * 1.6, state.z + fz * 1.6), hB = heightAt(state.x - fx * 1.6, state.z - fz * 1.6);
+  const slope = (hF - hB) / 3.2;
   if (keys.fwd) state.speed += (state.speed < 0 ? BRAKE : ACC) * dt;
   else if (keys.back) state.speed -= (state.speed > 0 ? BRAKE : ACC * 0.6) * dt;
   else state.speed -= state.speed * DRAG * dt;
+  state.speed -= 9.8 * slope * dt * 0.8;                         // Wellington hills: gravity
+  if (!keys.fwd && !keys.back && Math.abs(state.speed) < 0.4 && Math.abs(slope) < 0.18) state.speed = 0;
   state.speed = Math.max(-MAX * 0.4, Math.min(MAX, state.speed));
   const steer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
-  state.heading += steer * dt * 2.2 * Math.min(1, Math.abs(state.speed) / 6) * Math.sign(state.speed);
-  const fx = -Math.sin(state.heading), fz = -Math.cos(state.heading);
-  const nx = state.x + fx * state.speed * dt, nz = state.z + fz * state.speed * dt;
-  const noseX = nx + fx * 2 * Math.sign(state.speed || 1), noseZ = nz + fz * 2 * Math.sign(state.speed || 1);
-  if (hitsBuilding(noseX, noseZ)) state.speed *= -0.3; // bonk
+  state.heading += steer * dt * 2.1 * Math.min(1, Math.abs(state.speed) / 6) * Math.sign(state.speed);
+  const nx = state.x + fx * state.speed * dt, nz = state.z + fz * state.speed * dt, dir = Math.sign(state.speed || 1);
+  if (hitsBuilding(nx + fx * 2.1 * dir, nz + fz * 2.1 * dir)) state.speed *= -0.3;
   else { state.x = nx; state.z = nz; }
-  car.position.set(state.x, 0, state.z);
-  car.rotation.y = state.heading;
+  state.x = Math.max(IN.minX, Math.min(IN.maxX, state.x)); state.z = Math.max(IN.minZ, Math.min(IN.maxZ, state.z));
+  state.y = (hF + hB) / 2;
+  car.position.set(state.x, state.y, state.z);
+  car.rotation.set(Math.atan(slope), state.heading, 0);
   return [fx, fz];
 }
 
-// ---------- Loop ----------
-const clock = new THREE.Clock(), camPos = new THREE.Vector3(0, 8, 15);
+// ================= Loop =================
+const clock = new THREE.Clock(), camPos = new THREE.Vector3(), tmp = new THREE.Vector3();
 let frame = 0;
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const [fx, fz] = updateCar(dt);
-  // Pull the camera in (and up) if a building is between it and the car
   let back = 11;
   while (back > 3 && hitsBuilding(state.x - fx * back, state.z - fz * back)) back -= 1;
-  const camY = 5 + (11 - back) * 1.2;
-  camPos.lerp(new THREE.Vector3(state.x - fx * back, camY, state.z - fz * back), 1 - Math.exp(-dt * 4));
+  const cx = state.x - fx * back, cz = state.z - fz * back;
+  const cy = Math.max(heightAt(cx, cz) + 1.8, state.y + 4.2 + (11 - back) * 1.1);
+  camPos.lerp(tmp.set(cx, cy, cz), 1 - Math.exp(-dt * 4));
   camera.position.copy(camPos);
-  camera.lookAt(state.x, 1.5, state.z);
-  sun.position.set(state.x + 60, 120, state.z + 40);
-  sun.target.position.set(state.x, 0, state.z);
+  camera.lookAt(state.x, state.y + 1.6, state.z);
+  sun.position.set(state.x + 70, state.y + 130, state.z + 50);
+  sun.target.position.set(state.x, state.y, state.z);
   if (frame++ % 10 === 0) {
-    if (frame > 240) $('street').textContent = nearestStreet(state.x, state.z) ?? '';
+    $('street').textContent = nearestStreet(state.x, state.z) ?? '';
     $('speed').textContent = Math.round(Math.abs(state.speed) * 3.6) + ' km/h';
   }
   renderer.render(scene, camera);
   requestAnimationFrame(tick);
 }
-addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight);
-});
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
-// ---------- Go ----------
+// ================= Go =================
 try {
-  const els = await loadOSM();
-  const ways = els.filter(e => e.type === 'way' && e.geometry);
-  makeRoads(ways.filter(w => w.tags?.highway));
-  const bWays = ways.filter(w => w.tags?.building);
-  makeBuildings(bWays);
+  setStatus('Loading map and hills…');
+  const [els, terr] = await Promise.all([loadOSM(), loadTerrain().then(() => true, e => { console.warn(e); return false; })]);
+  setStatus('Building Newtown…');
+  await new Promise(r => setTimeout(r, 30));
+  const ways = els.filter(e => e.type === 'way' && e.geometry && e.tags);
+  const maxTex = Math.min(renderer.capabilities.maxTextureSize, isTouch ? 2048 : 4096);
+  terrainMesh(IN, isTouch ? 6 : 4, 0, new THREE.MeshLambertMaterial({ map: groundTexture(ways, maxTex) }));
+  terrainMesh(OUT, 20, -0.8, new THREE.MeshLambertMaterial({ color: 0x567a3e }));
+  indexRoads(ways.filter(w => w.tags.highway));
+  makeBuildings(ways.filter(w => w.tags.building));
+  makeTrees(els);
   if (spawn) Object.assign(state, spawn);
-  camPos.set(state.x + Math.sin(state.heading) * 11, 6, state.z + Math.cos(state.heading) * 11);
+  state.y = heightAt(state.x, state.z);
+  camPos.set(state.x + Math.sin(state.heading) * 11, state.y + 6, state.z + Math.cos(state.heading) * 11);
+  if (!terr) $('credits').textContent += ' · (hills failed to load — flat mode)';
   $('status').remove();
-  $('street').textContent = `${bWays.length} buildings · ${ways.length - bWays.length} roads loaded`;
   tick();
 } catch (err) {
-  $('status').textContent = 'Couldn’t load map data: ' + err.message + '. Check your connection and refresh.';
+  setStatus('Couldn’t load Newtown: ' + err.message + '. Check your connection and refresh.');
 }
 </script>
 </body>
