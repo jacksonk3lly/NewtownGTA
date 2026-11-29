@@ -1,0 +1,66 @@
+import * as THREE from 'three';
+import { assignPOIs, emitBuildings, prepBuildings } from './buildings.js';
+import { state, updateCar } from './car.js';
+import { $, IN, OUT, isTouch, setStatus } from './config.js';
+import { loadOSM } from './data.js';
+import { hitsBuilding } from './geom.js';
+import { buildMap, drawBig, drawMini, mapOpen } from './map.js';
+import { camera, renderer, scene, sun } from './render.js';
+import { groundTexture, indexRoads, nearestStreet, spawn, terrainMesh } from './roads.js';
+import { decorateShops } from './shops.js';
+import { decorateStreets } from './streets.js';
+import { heightAt, loadTerrain } from './terrain.js';
+import { makeTrees } from './trees.js';
+
+// ================= Loop =================
+const clock = new THREE.Clock(), camPos = new THREE.Vector3(), tmp = new THREE.Vector3();
+let frame = 0;
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const [fx, fz] = updateCar(mapOpen ? 0 : dt);
+  let back = 11;
+  while (back > 3 && hitsBuilding(state.x - fx * back, state.z - fz * back)) back -= 1;
+  const cx = state.x - fx * back, cz = state.z - fz * back;
+  const cy = Math.max(heightAt(cx, cz) + 1.8, state.y + 4.2 + (11 - back) * 1.1);
+  camPos.lerp(tmp.set(cx, cy, cz), 1 - Math.exp(-dt * 4));
+  camera.position.copy(camPos);
+  camera.lookAt(state.x, state.y + 1.6, state.z);
+  sun.position.set(state.x + 70, state.y + 130, state.z + 50);
+  sun.target.position.set(state.x, state.y, state.z);
+  if (frame++ % 10 === 0) {
+    $('street').textContent = nearestStreet(state.x, state.z) ?? '';
+    $('speed').textContent = Math.round(Math.abs(state.speed) * 3.6) + ' km/h';
+  }
+  if (mapOpen) drawBig(); else { if (frame % 2 === 0) drawMini(); renderer.render(scene, camera); }
+  requestAnimationFrame(tick);
+}
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+// ================= Go =================
+try {
+  setStatus('Loading map and hills…');
+  const [els, terr] = await Promise.all([loadOSM(), loadTerrain().then(() => true, e => { console.warn(e); return false; })]);
+  setStatus('Building Newtown…');
+  await new Promise(r => setTimeout(r, 30));
+  const ways = els.filter(e => e.type === 'way' && e.geometry && e.tags);
+  const maxTex = Math.min(renderer.capabilities.maxTextureSize, isTouch ? 2048 : 4096);
+  terrainMesh(IN, isTouch ? 6 : 4, 0, new THREE.MeshLambertMaterial({ map: groundTexture(ways, maxTex) }));
+  terrainMesh(OUT, 20, -0.8, new THREE.MeshLambertMaterial({ color: 0x567a3e }));
+  const roads = ways.filter(w => w.tags.highway);
+  indexRoads(roads);
+  const recs = prepBuildings(ways.filter(w => w.tags.building));
+  const pois = assignPOIs(recs, els);
+  emitBuildings(recs);
+  decorateShops(recs);
+  decorateStreets(roads);
+  makeTrees(els);
+  buildMap(ways, pois);
+  if (spawn) Object.assign(state, spawn);
+  state.y = heightAt(state.x, state.z);
+  camPos.set(state.x + Math.sin(state.heading) * 11, state.y + 6, state.z + Math.cos(state.heading) * 11);
+  if (!terr) $('credits').textContent += ' · (hills failed to load — flat mode)';
+  $('status').remove();
+  tick();
+} catch (err) {
+  setStatus('Couldn’t load Newtown: ' + err.message + '. Check your connection and refresh.');
+}
