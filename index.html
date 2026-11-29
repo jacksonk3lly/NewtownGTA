@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>Newtown: The Game (starter)</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#9cc8e8;font:15px/1.4 system-ui,sans-serif;color:#fff}
+  canvas{display:block;touch-action:none}
+  #hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;pointer-events:none;text-shadow:0 1px 3px #0009}
+  #street{font-weight:700;font-size:18px}
+  #status{position:fixed;inset:0;display:grid;place-items:center;background:#1d3b52;font-size:17px;text-align:center;padding:24px}
+  #pad{position:fixed;bottom:16px;left:0;right:0;display:none;justify-content:space-between;padding:0 16px;pointer-events:none}
+  #pad div{display:flex;gap:10px}
+  #pad button{pointer-events:auto;width:64px;height:64px;border-radius:50%;border:0;background:#fff3;color:#fff;font-size:24px;backdrop-filter:blur(4px)}
+  #pad button.on{background:#fff7}
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="status">Loading Newtown from OpenStreetMap…</div>
+<div id="hud"><span id="street"></span><span id="speed"></span></div>
+<div id="pad">
+  <div><button data-k="left">◀</button><button data-k="right">▶</button></div>
+  <div><button data-k="back">▼</button><button data-k="fwd">▲</button></div>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// ---------- Config ----------
+// Bounding box around Newtown, Wellington (south, west, north, east)
+const BBOX = [-41.322, 174.770, -41.303, 174.788];
+// Spawn / projection origin: Riddiford St & Constable St
+const ORIGIN = { lat: -41.3127, lon: 174.7790 };
+const OVERPASS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.kumi.systems/api/interpreter',
+];
+const isTouch = matchMedia('(pointer: coarse)').matches;
+const $ = id => document.getElementById(id);
+
+// ---------- Projection: lat/lon -> local metres (x = east, z = -north) ----------
+const R = 6378137, cosLat = Math.cos(ORIGIN.lat * Math.PI / 180);
+const toXZ = (lat, lon) => [
+  (lon - ORIGIN.lon) * Math.PI / 180 * R * cosLat,
+  -(lat - ORIGIN.lat) * Math.PI / 180 * R,
+];
+
+// ---------- Fetch OSM ----------
+async function loadOSM() {
+  const [s, w, n, e] = BBOX;
+  const q = `[out:json][timeout:60];(way["building"](${s},${w},${n},${e});way["highway"](${s},${w},${n},${e}););out geom;`;
+  for (const url of OVERPASS) {
+    try {
+      const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q) });
+      if (r.ok) return (await r.json()).elements;
+    } catch (err) { console.warn(url, err); }
+  }
+  throw new Error('Could not reach the Overpass API');
+}
+
+// ---------- Scene ----------
+const renderer = new THREE.WebGLRenderer({ antialias: !isTouch });
+renderer.setPixelRatio(Math.min(devicePixelRatio, isTouch ? 1.5 : 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = !isTouch;
+document.body.prepend(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x9cc8e8);
+scene.fog = new THREE.Fog(0x9cc8e8, 150, 700);
+const camera = new THREE.PerspectiveCamera(65, innerWidth / innerHeight, 0.5, 2000);
+
+scene.add(new THREE.HemisphereLight(0xdff0ff, 0x556644, 1.1));
+const sun = new THREE.DirectionalLight(0xfff2dd, 1.6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, far: 400 });
+scene.add(sun, sun.target);
+
+const ground = new THREE.Mesh(
+  new THREE.PlaneGeometry(4000, 4000).rotateX(-Math.PI / 2),
+  new THREE.MeshLambertMaterial({ color: 0x7a9a5c })
+);
+ground.receiveShadow = true;
+scene.add(ground);
+
+// ---------- Spatial grid (for collisions + street names) ----------
+const CELL = 25;
+const grid = new Map();
+const key = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+function addToGrid(minX, minZ, maxX, maxZ, item) {
+  for (let i = Math.floor(minX / CELL); i <= Math.floor(maxX / CELL); i++)
+    for (let j = Math.floor(minZ / CELL); j <= Math.floor(maxZ / CELL); j++) {
+      const k = `${i},${j}`;
+      if (!grid.has(k)) grid.set(k, []);
+      grid.get(k).push(item);
+    }
+}
+function nearby(x, z) {
+  const out = [], ci = Math.floor(x / CELL), cj = Math.floor(z / CELL);
+  for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) {
+    const c = grid.get(`${i},${j}`); if (c) out.push(...c);
+  }
+  return out;
+}
+function pointInPoly(x, z, pts) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, zi] = pts[i], [xj, zj] = pts[j];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+// ---------- Buildings ----------
+const PALETTE = [0xf4e9d8, 0xe8d3b9, 0xc9dbe8, 0xf2c9b8, 0xd8e6c9, 0xf0e0a8, 0xe0c8e0, 0xffffff, 0xb8cfd8];
+function buildingHeight(t) {
+  if (t.height) return parseFloat(t.height) || 6;
+  if (t['building:levels']) return parseFloat(t['building:levels']) * 3 + 1;
+  return ({ house: 5.5, detached: 5.5, semidetached_house: 5.5, terrace: 6, residential: 6,
+    apartments: 12, hospital: 18, commercial: 8, retail: 7, church: 10, school: 7,
+    garage: 2.6, garages: 2.6, shed: 2.4, roof: 3 })[t.building] ?? 6;
+}
+function makeBuildings(ways) {
+  const geoms = [], col = new THREE.Color();
+  for (const w of ways) {
+    const g = w.geometry;
+    if (!g || g.length < 4) continue;
+    const a = g[0], b = g[g.length - 1];
+    if (a.lat !== b.lat || a.lon !== b.lon) continue; // not closed
+    const pts = g.slice(0, -1).map(p => toXZ(p.lat, p.lon));
+    const shape = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, -z)));
+    const h = buildingHeight(w.tags);
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false });
+    geo.rotateX(-Math.PI / 2);
+    col.setHex(PALETTE[w.id % PALETTE.length]);
+    const n = geo.attributes.position.count, c = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { c[i * 3] = col.r; c[i * 3 + 1] = col.g; c[i * 3 + 2] = col.b; }
+    geo.setAttribute('color', new THREE.BufferAttribute(c, 3));
+    geoms.push(geo);
+    const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
+    addToGrid(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), { type: 'b', pts });
+  }
+  if (!geoms.length) return;
+  const mesh = new THREE.Mesh(mergeGeometries(geoms), new THREE.MeshLambertMaterial({ vertexColors: true }));
+  mesh.castShadow = mesh.receiveShadow = true;
+  scene.add(mesh);
+}
+
+// ---------- Roads ----------
+const ROAD_W = { primary: 11, secondary: 10, tertiary: 8, residential: 6.5, unclassified: 6,
+  living_street: 5, service: 3.5, footway: 1.8, path: 1.6, steps: 1.6, pedestrian: 4, cycleway: 2 };
+const FOOT = new Set(['footway', 'path', 'steps', 'pedestrian', 'cycleway']);
+function makeRoads(ways) {
+  const road = [], foot = [];
+  const quad = (arr, ax, az, bx, bz, hw, y) => {
+    const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1;
+    const nx = -dz / L * hw, nz = dx / L * hw;
+    arr.push(ax + nx, y, az + nz, bx + nx, y, bz + nz, bx - nx, y, bz - nz,
+             ax + nx, y, az + nz, bx - nx, y, bz - nz, ax - nx, y, az - nz);
+  };
+  const disc = (arr, x, z, r, y) => {
+    for (let i = 0; i < 8; i++) {
+      const a1 = i / 8 * Math.PI * 2, a2 = (i + 1) / 8 * Math.PI * 2;
+      arr.push(x, y, z, x + Math.cos(a2) * r, y, z + Math.sin(a2) * r, x + Math.cos(a1) * r, y, z + Math.sin(a1) * r);
+    }
+  };
+  for (const w of ways) {
+    const t = w.tags.highway, wd = ROAD_W[t] ?? 5;
+    const isFoot = FOOT.has(t), arr = isFoot ? foot : road, y = isFoot ? 0.04 : 0.06;
+    const pts = w.geometry.map(p => toXZ(p.lat, p.lon));
+    for (let i = 0; i < pts.length; i++) {
+      disc(arr, pts[i][0], pts[i][1], wd / 2, y);
+      if (i === 0) continue;
+      const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
+      quad(arr, ax, az, bx, bz, wd / 2, y);
+      if (w.tags.name && !isFoot)
+        addToGrid(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz),
+          { type: 'r', ax, az, bx, bz, name: w.tags.name });
+    }
+  }
+  for (const [arr, color] of [[road, 0x3b3d42], [foot, 0xb9b2a4]]) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3));
+    geo.computeVertexNormals();
+    const m = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ color }));
+    m.receiveShadow = true;
+    scene.add(m);
+  }
+}
+
+// ---------- Car ----------
+const car = new THREE.Group();
+const body = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.8, 4.2), new THREE.MeshLambertMaterial({ color: 0xd8342c }));
+body.position.y = 0.75;
+const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.6, 2), new THREE.MeshLambertMaterial({ color: 0x223344 }));
+cabin.position.set(0, 1.45, 0.3);
+car.add(body, cabin);
+const wheelGeo = new THREE.CylinderGeometry(0.38, 0.38, 0.3, 12).rotateZ(Math.PI / 2);
+const wheelMat = new THREE.MeshLambertMaterial({ color: 0x111111 });
+for (const [x, z] of [[-0.95, -1.4], [0.95, -1.4], [-0.95, 1.4], [0.95, 1.4]]) {
+  const wh = new THREE.Mesh(wheelGeo, wheelMat); wh.position.set(x, 0.38, z); car.add(wh);
+}
+car.traverse(o => { if (o.isMesh) o.castShadow = true; });
+scene.add(car);
+
+const state = { x: 0, z: 0, heading: 0, speed: 0 };
+const keys = { fwd: false, back: false, left: false, right: false };
+const KEYMAP = { KeyW: 'fwd', ArrowUp: 'fwd', KeyS: 'back', ArrowDown: 'back',
+  KeyA: 'left', ArrowLeft: 'left', KeyD: 'right', ArrowRight: 'right' };
+addEventListener('keydown', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = true; });
+addEventListener('keyup', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
+if (isTouch) {
+  $('pad').style.display = 'flex';
+  for (const b of document.querySelectorAll('#pad button')) {
+    const set = v => e => { e.preventDefault(); keys[b.dataset.k] = v; b.classList.toggle('on', v); };
+    b.addEventListener('pointerdown', set(true));
+    for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, set(false));
+  }
+}
+
+function hitsBuilding(x, z) {
+  for (const it of nearby(x, z)) if (it.type === 'b' && pointInPoly(x, z, it.pts)) return true;
+  return false;
+}
+function nearestStreet(x, z) {
+  let best = null, bd = 14;
+  for (const it of nearby(x, z)) {
+    if (it.type !== 'r') continue;
+    const dx = it.bx - it.ax, dz = it.bz - it.az;
+    const t = Math.max(0, Math.min(1, ((x - it.ax) * dx + (z - it.az) * dz) / (dx * dx + dz * dz || 1)));
+    const d = Math.hypot(x - (it.ax + t * dx), z - (it.az + t * dz));
+    if (d < bd) { bd = d; best = it.name; }
+  }
+  return best;
+}
+
+function updateCar(dt) {
+  const MAX = 22, ACC = 14, BRAKE = 26, DRAG = 0.6;
+  if (keys.fwd) state.speed += (state.speed < 0 ? BRAKE : ACC) * dt;
+  else if (keys.back) state.speed -= (state.speed > 0 ? BRAKE : ACC * 0.6) * dt;
+  else state.speed -= state.speed * DRAG * dt;
+  state.speed = Math.max(-MAX * 0.4, Math.min(MAX, state.speed));
+  const steer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
+  state.heading += steer * dt * 2.2 * Math.min(1, Math.abs(state.speed) / 6) * Math.sign(state.speed);
+  const fx = -Math.sin(state.heading), fz = -Math.cos(state.heading);
+  const nx = state.x + fx * state.speed * dt, nz = state.z + fz * state.speed * dt;
+  const noseX = nx + fx * 2 * Math.sign(state.speed || 1), noseZ = nz + fz * 2 * Math.sign(state.speed || 1);
+  if (hitsBuilding(noseX, noseZ)) state.speed *= -0.3; // bonk
+  else { state.x = nx; state.z = nz; }
+  car.position.set(state.x, 0, state.z);
+  car.rotation.y = state.heading;
+  return [fx, fz];
+}
+
+// ---------- Loop ----------
+const clock = new THREE.Clock(), camPos = new THREE.Vector3(0, 8, 15);
+let frame = 0;
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  const [fx, fz] = updateCar(dt);
+  camPos.lerp(new THREE.Vector3(state.x - fx * 11, 5, state.z - fz * 11), 1 - Math.exp(-dt * 4));
+  camera.position.copy(camPos);
+  camera.lookAt(state.x, 1.5, state.z);
+  sun.position.set(state.x + 60, 120, state.z + 40);
+  sun.target.position.set(state.x, 0, state.z);
+  if (frame++ % 10 === 0) {
+    $('street').textContent = nearestStreet(state.x, state.z) ?? '';
+    $('speed').textContent = Math.round(Math.abs(state.speed) * 3.6) + ' km/h';
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+// ---------- Go ----------
+try {
+  const els = await loadOSM();
+  const ways = els.filter(e => e.type === 'way' && e.geometry);
+  makeRoads(ways.filter(w => w.tags?.highway));
+  makeBuildings(ways.filter(w => w.tags?.building));
+  $('status').remove();
+  tick();
+} catch (err) {
+  $('status').textContent = 'Couldn’t load map data: ' + err.message + '. Check your connection and refresh.';
+}
+</script>
+</body>
+</html>
