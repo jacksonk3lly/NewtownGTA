@@ -51,7 +51,7 @@ export function sign(p, e, r) {
   const u0 = col / 4 + 0.002, u1 = (col + 1) / 4 - 0.002, v1 = 1 - (row * SLOT_H + 1) / ATLAS_H, v0 = 1 - ((row + 1) * SLOT_H - 1) / ATLAS_H;
   quad(signB, [L[0], y0, L[1]], [R[0], y0, R[1]], [R[0], y1, R[1]], [L[0], y1, L[1]], WHITE, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
   const bg = p.brand?.sign ?? SIGN_BG[hash(r.id + p.name.length, 13) % SIGN_BG.length];
-  signJobs.push({ text: p.name, bg, fg: p.brand?.text ?? (bg === '#f4f1ea' ? '#222' : '#fff'), stretch: (W / H) / (SLOT_W / SLOT_H) });
+  signJobs.push({ text: p.name, num: p.tags['addr:housenumber'], bg, fg: p.brand?.text ?? (bg === '#f4f1ea' ? '#222' : '#fff'), stretch: (W / H) / (SLOT_W / SLOT_H) });
 }
 export function decorateShops(recs) {
   let count = 0;
@@ -100,6 +100,7 @@ export function decorateShops(recs) {
         g.font = `700 ${fs}px "Helvetica Neue", Arial, sans-serif`;
         const wNeed = g.measureText(j.text).width / j.stretch;
         if (wNeed > SLOT_W * 0.9) { fs *= SLOT_W * 0.9 / wNeed; g.font = `700 ${fs}px "Helvetica Neue", Arial, sans-serif`; }
+        if (j.num) { g.font = `600 ${SLOT_H * 0.2}px "Helvetica Neue", Arial, sans-serif`; g.textAlign = 'left'; g.fillText(j.num, x + SLOT_W * 0.015, y + SLOT_H * 0.85); g.textAlign = 'center'; }   // street number (OSM addr:housenumber)
         g.save(); g.translate(x + SLOT_W / 2, y + SLOT_H / 2); g.scale(1 / j.stretch, 1); g.fillText(j.text, 0, 0); g.restore();
       });
     });

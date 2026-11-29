@@ -253,8 +253,8 @@ function obbOf(pts) {
 // ================= Type choice =================
 const IND_SHOP = new Set(['car_repair', 'tyres', 'car', 'motorcycle', 'trade', 'hardware', 'doityourself', 'storage_rental', 'car_parts', 'wholesale', 'building_materials', 'garden_centre']);
 const INST_AM = new Set(['library', 'community_centre', 'townhall', 'theatre', 'social_facility', 'doctors', 'clinic', 'hospital', 'police', 'arts_centre', 'courthouse', 'dentist', 'fire_station', 'university', 'college', 'events_venue', 'social_centre', 'conference_centre']);
-const GLASS_FOR = { cafe: 0, ice_cream: 0, bakery: 0, deli: 1, convenience: 1, supermarket: 1, greengrocer: 1, butcher: 1, alcohol: 1, clothes: 2, shoes: 2, boutique: 2, fabric: 2, bar: 3, pub: 3, nightclub: 3, restaurant: 4, fast_food: 4,
-  charity: 6, second_hand: 6, books: 6, antiques: 6, gift: 6, art: 6, music: 6, hairdresser: 7, beauty: 7, tattoo: 7, laundry: 8, dry_cleaning: 8, estate_agent: 9, travel_agency: 9, bank: 9, pharmacy: 1, chemist: 1, florist: 4, mobile_phone: 9, electronics: 9 };
+const GLASS_FOR = { cafe: 0, ice_cream: 0, deli: 1, convenience: 1, supermarket: 1, greengrocer: 1, butcher: 1, alcohol: 1, clothes: 2, shoes: 2, boutique: 2, fabric: 2, bar: 3, pub: 3, nightclub: 3, restaurant: 4, fast_food: 10,
+  bakery: 12, tailor: 9, money_lender: 9, hearing_aids: 9, e_cigarette: 6, post_office: 9, charity: 6, second_hand: 6, books: 6, antiques: 6, gift: 6, art: 6, music: 6, hairdresser: 7, beauty: 7, tattoo: 7, laundry: 8, dry_cleaning: 8, estate_agent: 9, travel_agency: 9, bank: 9, pharmacy: 1, chemist: 1, florist: 4, mobile_phone: 9, electronics: 9 };
 const shopishOf = r => r.kind === 'shop' || r.pois.length > 0;
 function pickType(r, A, R, est) {
   const t = r.tags, b = t.building, am = t.amenity, area = r.area;
@@ -396,7 +396,9 @@ function shopfront(K, F, u0, u1, y0, yTop, st, uOff, band, wallCol) {
   for (let k = 0; k < units; k++) {
     const a = u0 + k * uw, b = a + uw, p = pois[k % Math.max(1, pois.length)];
     const pt = p ? (p.tags.shop || p.tags.amenity || p.tags.craft || p.tags.office) : null;
-    const gi = pt && GLASS_FOR[pt] != null ? GLASS_FOR[pt] : p ? Math.floor(R() * 10) : (R() < 0.35 ? 5 : Math.floor(R() * 10));
+    const cu = p?.tags.cuisine || '', nmP = p?.name || '';
+    // Riddiford pass: shop type from OSM tags; Asian/halal grocers by name/cuisine (display choice is guessed, not observed)
+    const gi = /halal|grocer|asian|traders|dairy/i.test(nmP) && !/fast_food/.test(pt || '') ? 11 : /pizza|kebab|fish_and_chips|chinese|asian|burger/.test(cu) ? 10 : pt && GLASS_FOR[pt] != null ? GLASS_FOR[pt] : p ? Math.floor(R() * 10) : (R() < 0.35 ? 5 : Math.floor(R() * 10));
     pierAt(a, a + pier);
     if (k === units - 1) pierAt(b - pier, b);
     const ia = a + pier, ib = b - (k === units - 1 ? pier : 0), iw = ib - ia;

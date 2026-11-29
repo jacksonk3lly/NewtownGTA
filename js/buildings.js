@@ -107,6 +107,21 @@ export function brandStyle(name, t) {
   if (/mcdonald/i.test(name)) return { sign: '#d52b1e', text: '#ffc72c' };
   if (/mexic|taco|burrito/i.test(name) || /mexican/.test(t.cuisine || '')) return { wall: '#f3c13a', sign: '#2f7d4a', text: '#fff4cc' };
   if (/new ?day/i.test(name)) return { sign: '#1f1f1f', text: '#f5efe2' };
+  // Riddiford St pass: names/types are from OSM; colours are GUESSED from the businesses' usual branding (not observed on site).
+  if (/flight centre/i.test(name)) return { sign: '#00a3e0', text: '#ffffff' };       // sky blue + white (national branding, from memory)
+  if (/nz post/i.test(name)) return { sign: '#e4002b', text: '#ffffff' };             // NZ Post red
+  if (/sal'?s pizza/i.test(name)) return { sign: '#c8102e', text: '#ffffff' };        // guess
+  if (/french cancan/i.test(name)) return { sign: '#1c2b4a', text: '#f3e3b8' };       // guess
+  if (/friendly bakery/i.test(name)) return { sign: '#e9b83a', text: '#3a2410' };     // guess
+  if (/curry pot|indian sweets/i.test(name)) return { sign: '#e07a10', text: '#fff6dc' };  // guess
+  if (/pho viet|chan'?s eatery/i.test(name)) return { sign: '#b3212b', text: '#ffe27a' };  // guess
+  if (/kebab|laz/i.test(name)) return { sign: '#7a1f1f', text: '#ffe9b0' };           // guess
+  if (/rainbow fish/i.test(name)) return { sign: '#0f6aa8', text: '#ffffff' };        // guess
+  if (/halal meats/i.test(name)) return { sign: '#1f6b3a', text: '#ffffff' };         // guess
+  if (/habib/i.test(name) || t?.shop === 'hairdresser') return { sign: '#1a1a1a', text: '#f4f1ea' };  // barber: black/cream (guess)
+  if (/vape/i.test(name)) return { sign: '#2b1a4a', text: '#9ef0ff' };                // guess
+  if (/opportunity for animals|freedom shop|book haven/i.test(name)) return { sign: '#f4f1ea', text: '#7a1f1f' };  // op shops/books: light sign (guess)
+  if (/baobab|coffee|pr[aá]n[aá]h/i.test(name)) return { sign: '#3a2a1c', text: '#f1e2c4' };  // cafes: brown/cream (guess)
   return null;
 }
 export const SIGN_BG = ['#1d3557', '#2a2a2a', '#7a1f1f', '#2f5d50', '#f4f1ea', '#5a3d7a', '#8a5a12', '#0f5c6e'];

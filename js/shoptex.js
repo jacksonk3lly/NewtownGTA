@@ -227,7 +227,7 @@ const uvOf = (reg, W, H) => name => {
 };
 
 // ================= Facade atlas =================
-export const GLASS_N = 10, WIN_KINDS = ['sash2', 'sash2b', 'sash1', 'sash1b', 'steel', 'deco', 'alu', 'casement', 'arch', 'modern', 'school'];
+export const GLASS_N = 13, WIN_KINDS = ['sash2', 'sash2b', 'sash1', 'sash1b', 'steel', 'deco', 'alu', 'casement', 'arch', 'modern', 'school'];
 const FAC_W = 512, FAC_H = 1024;
 const FAC_CELLS = [
   ...Array.from({ length: GLASS_N }, (_, i) => ['gl' + i, 128, 72]),
@@ -245,7 +245,7 @@ export const facUV = uvOf(FAC_REG, FAC_W, FAC_H);
 
 // Shop interior behind the glass (4 m x 2.25 m cell)
 function shopGlass(g, R, i, x, y, w, h) {
-  const back = ['#3b3226', '#e9e4d6', '#2a2c30', '#141218', '#4a3528', '#d9d6cf', '#2c2a2c', '#e8e2da', '#c9cfd2', '#3a3a40'][i];
+  const back = ['#3b3226', '#e9e4d6', '#2a2c30', '#141218', '#4a3528', '#d9d6cf', '#2c2a2c', '#e8e2da', '#c9cfd2', '#3a3a40', '#2b2622', '#e6e0cc', '#e8dcc0'][i];
   g.fillStyle = back; g.fillRect(x, y, w, h);
   const floor = y + h * 0.82;
   g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(x, floor, w, h - (floor - y));
@@ -294,6 +294,21 @@ function shopGlass(g, R, i, x, y, w, h) {
     case 9: // office / takeaway: venetians
       for (let yy = y; yy < y + h * 0.7; yy += 3) { g.fillStyle = 'rgba(214,214,206,0.85)'; g.fillRect(x, yy, w, 2); }
       g.fillStyle = '#f4f1ea'; g.fillRect(x + 40, y + 44, 48, 14);
+      break;
+    case 10: // takeaway (kebab, fish & chips, pizza, noodles): lit menu boards over a counter and hot cabinet
+      for (let k = 0; k < 3; k++) { g.fillStyle = '#c4161c'; g.fillRect(x + 6 + k * 40, y + 4, 36, 22); g.fillStyle = '#ffe27a'; for (let l = 0; l < 4; l++) g.fillRect(x + 9 + k * 40, y + 8 + l * 4, 24 - (l % 2) * 6, 2); }
+      g.fillStyle = '#b9bdbd'; g.fillRect(x + 4, y + 40, w - 8, 18); g.fillStyle = 'rgba(255,200,110,0.55)'; g.fillRect(x + 10, y + 42, 50, 10); g.fillStyle = '#d9d6cf'; g.fillRect(x + 4, y + 38, w - 8, 3);
+      break;
+    case 11: // Asian / ethnic grocer: produce crates at the glass, packet shelves, red/gold posters
+      for (let k = 0; k < 6; k++) { g.fillStyle = ['#5aa83c', '#e87f2a', '#c4161c', '#f2c230', '#8a3a7a', '#3c9a4a'][k]; g.fillRect(x + 4 + k * 20, y + 40, 17, 14); g.fillStyle = '#8a6a3a'; g.fillRect(x + 4 + k * 20, y + 54, 17, 4); }
+      for (let s2 = 0; s2 < 2; s2++) for (let k = 0; k < 26; k++) { g.fillStyle = ['#c4161c', '#f2c230', '#f4f1ea', '#2c6fd0'][(k + s2) % 4]; g.fillRect(x + 3 + k * 4.8, y + 6 + s2 * 14, 4, 11); }
+      g.fillStyle = '#c4161c'; g.fillRect(x + 96, y + 30, 26, 8); g.fillStyle = '#f2c230'; g.fillRect(x + 100, y + 32, 18, 2);
+      break;
+    case 12: // bakery / patisserie: lit pastry cabinet, bread baskets, chalk board
+      g.fillStyle = 'rgba(255,225,160,0.4)'; g.fillRect(x, y, w, 22);
+      for (let k = 0; k < 4; k++) { g.fillStyle = '#d9d6cf'; g.fillRect(x + 6, y + 8 + k * 11, 70, 2); for (let l = 0; l < 7; l++) { g.fillStyle = ['#c98a4a', '#f0d9a8', '#e8a0a8', '#8a5a2e'][(k + l) % 4]; g.fillRect(x + 8 + l * 9, y + 3 + k * 11, 7, 5); } }
+      g.fillStyle = '#b57a3a'; for (let k = 0; k < 3; k++) g.fillRect(x + 84 + k * 14, y + 40, 12, 12);
+      g.fillStyle = '#2a2a2a'; g.fillRect(x + 90, y + 8, 30, 18); g.fillStyle = '#f4f1e6'; for (let k = 0; k < 3; k++) g.fillRect(x + 93, y + 12 + k * 4, 22, 1);
       break;
   }
   g.fillStyle = 'rgba(255,255,255,0.16)';                  // street reflection
