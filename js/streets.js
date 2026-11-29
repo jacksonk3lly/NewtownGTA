@@ -5,10 +5,12 @@ import { addToGrid, hitsBuilding } from './geom.js';
 import { scene } from './render.js';
 import { FOOT, ROAD_W, spawn } from './roads.js';
 import { heightAt } from './terrain.js';
+import { decorateStreetSigns } from './streetsigns.js';
 
 // ---- Streetlights + parked cars ----
 export const CAR_PAINT = ['#c8302a', '#e9e9e6', '#1d1f22', '#8c9196', '#2a4f7a', '#5d6b4c', '#a8a39a', '#6b2430', '#d9c27a', '#3b6e8f'].map(c => new THREE.Color(c));
 export function decorateStreets(roads) {
+  decorateStreetSigns(roads);
   const lights = [], parked = [], MAXP = isTouch ? 1200 : 3500;
   for (const w of roads) {
     const t = w.tags.highway; if (FOOT.has(t) || t === 'service') continue;
