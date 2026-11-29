@@ -159,8 +159,26 @@ function makeBuildings(ways) {
 const ROAD_W = { primary: 11, secondary: 10, tertiary: 8, residential: 6.5, unclassified: 6,
   living_street: 5, service: 3.5, footway: 1.8, path: 1.6, steps: 1.6, pedestrian: 4, cycleway: 2 };
 const FOOT = new Set(['footway', 'path', 'steps', 'pedestrian', 'cycleway']);
+let spawn = null;
 function makeRoads(ways) {
   const road = [], foot = [];
+  // Spawn on the Riddiford St segment nearest the origin (fallback: any named road)
+  let bestD = Infinity;
+  for (const w of ways) {
+    const name = w.tags.name || '';
+    if (FOOT.has(w.tags.highway) || !name) continue;
+    const bias = name === 'Riddiford Street' ? 0 : 1e6;
+    const pts = w.geometry.map(p => toXZ(p.lat, p.lon));
+    for (let i = 1; i < pts.length; i++) {
+      const mx = (pts[i][0] + pts[i - 1][0]) / 2, mz = (pts[i][1] + pts[i - 1][1]) / 2;
+      const d = Math.hypot(mx, mz) + bias;
+      if (d < bestD) {
+        bestD = d;
+        const dx = pts[i][0] - pts[i - 1][0], dz = pts[i][1] - pts[i - 1][1];
+        spawn = { x: mx, z: mz, heading: Math.atan2(-dx, -dz) };
+      }
+    }
+  }
   const quad = (arr, ax, az, bx, bz, hw, y) => {
     const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz) || 1;
     const nx = -dz / L * hw, nz = dx / L * hw;
@@ -267,13 +285,17 @@ let frame = 0;
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const [fx, fz] = updateCar(dt);
-  camPos.lerp(new THREE.Vector3(state.x - fx * 11, 5, state.z - fz * 11), 1 - Math.exp(-dt * 4));
+  // Pull the camera in (and up) if a building is between it and the car
+  let back = 11;
+  while (back > 3 && hitsBuilding(state.x - fx * back, state.z - fz * back)) back -= 1;
+  const camY = 5 + (11 - back) * 1.2;
+  camPos.lerp(new THREE.Vector3(state.x - fx * back, camY, state.z - fz * back), 1 - Math.exp(-dt * 4));
   camera.position.copy(camPos);
   camera.lookAt(state.x, 1.5, state.z);
   sun.position.set(state.x + 60, 120, state.z + 40);
   sun.target.position.set(state.x, 0, state.z);
   if (frame++ % 10 === 0) {
-    $('street').textContent = nearestStreet(state.x, state.z) ?? '';
+    if (frame > 240) $('street').textContent = nearestStreet(state.x, state.z) ?? '';
     $('speed').textContent = Math.round(Math.abs(state.speed) * 3.6) + ' km/h';
   }
   renderer.render(scene, camera);
@@ -289,8 +311,12 @@ try {
   const els = await loadOSM();
   const ways = els.filter(e => e.type === 'way' && e.geometry);
   makeRoads(ways.filter(w => w.tags?.highway));
-  makeBuildings(ways.filter(w => w.tags?.building));
+  const bWays = ways.filter(w => w.tags?.building);
+  makeBuildings(bWays);
+  if (spawn) Object.assign(state, spawn);
+  camPos.set(state.x + Math.sin(state.heading) * 11, 6, state.z + Math.cos(state.heading) * 11);
   $('status').remove();
+  $('street').textContent = `${bWays.length} buildings · ${ways.length - bWays.length} roads loaded`;
   tick();
 } catch (err) {
   $('status').textContent = 'Couldn’t load map data: ' + err.message + '. Check your connection and refresh.';
