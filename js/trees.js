@@ -34,15 +34,16 @@ function scatter(els) {
 
 export function makeTrees(els, lidar) {
   const MAX = isTouch ? 2500 : 9000;
-  const list = (lidar?.length ? lidar.filter(([x, z]) => !hitsBuilding(x, z)) : scatter(els)).slice(0, MAX);
+  let list = lidar?.length ? lidar.filter(([x, z, h]) => h <= 34 && !hitsBuilding(x, z)) : scatter(els);
+  if (list.length > MAX) { const step = list.length / MAX; list = Array.from({ length: MAX }, (_, i) => list[Math.floor(i * step)]); }   // even spread, not just the tallest
   // each entry: [x, z, height, crownRadius]; 0 = pick a random size
   for (const t of list) { if (!t[2]) t[2] = 6 + Math.random() * 6; if (!t[3]) t[3] = t[2] * 0.33; }
   const N = list.length; if (!N) return 0;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
 
   if (models.trees.length) {
-    const V = models.trees, per = V.map(() => []);
-    list.forEach((t, i) => per[i % V.length].push(t));
+    const V = [...models.trees, ...models.pines], per = V.map(() => []), nL = models.trees.length, nP = models.pines.length;
+    list.forEach((t, i) => per[t[2] > 16 && nP ? nL + (i % nP) : i % nL].push(t));        // tall Town Belt trees -> pines
     V.forEach((v, k) => {
       if (!per[k].length) return;
       const s = v.geometry.boundingBox.getSize(new THREE.Vector3()), w = Math.max(s.x, s.z) || 1;

@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 // Downloaded into assets/ by the "Bake map data" GitHub Action. If they're missing, the game
 // keeps its built-in box cars and simple trees.
 // Each model is flattened into one geometry (+ material groups) so it can be instanced cheaply.
-export const models = { cars: [], player: null, trees: [] };
+export const models = { cars: [], player: null, trees: [], pines: [] };
 const CAR_LEN = 4.3;
 // Which way the Kenney cars face. Ours drive towards -Z; flip this if parked cars look backwards.
 export const CAR_YAW = Math.PI;
@@ -63,17 +63,24 @@ function asCar(f) {
 
 export async function loadModels() {
   const [cars, nature] = await Promise.all([index('cars'), index('nature')]);
-  const SKIP = /wheel|debris|kart|race|tractor|firetruck|fire-truck|garbage|ambulance|truck-flat|box|cone|barrier|gate/i;
-  const parkable = cars.filter(n => !SKIP.test(n));
-  const pickCars = [...parkable.filter(n => /sedan|hatch|suv|van|taxi|delivery|police|truck/i.test(n))].slice(0, 8);
-  const playerName = ['sedan-sports', 'hatchback-sports', 'sedan', 'suv'].map(k => parkable.find(n => n.startsWith(k))).find(Boolean) || parkable[0];
-  const treeNames = nature.filter(n => /^tree/i.test(n) && !/trunk|stump|log|fall|dead|bark/i.test(n));
-  const pickTrees = treeNames.filter(n => /default|oak|fat|tall|detailed|simple|plateau|blocks|cone|pine/i.test(n)).slice(0, 8);
+  // Everyday Newtown traffic: mostly sedans, SUVs and hatchbacks (names from Kenney Car Kit)
+  const CAR_MIX = ['sedan', 'suv', 'hatchback-sports', 'sedan', 'van', 'suv-luxury', 'sedan-sports', 'suv', 'taxi', 'delivery'];
+  const pickCars = CAR_MIX.filter(n => cars.includes(n + '.glb')).map(n => n + '.glb');
+  const parkable = pickCars.length ? pickCars : cars.filter(n => /sedan|suv|hatch|van/i.test(n));
+  const playerName = ['sedan-sports.glb', 'hatchback-sports.glb', 'sedan.glb'].find(n => cars.includes(n)) || parkable[0];
+  // Leafy street/garden trees + pines for the tall Town Belt trees (Kenney Nature Kit)
+  const LEAFY = ['tree_default', 'tree_oak', 'tree_detailed', 'tree_fat', 'tree_default_dark', 'tree_oak_dark', 'tree_detailed_dark'];
+  const PINES = ['tree_pineRoundA', 'tree_pineRoundC', 'tree_pineTallA', 'tree_pineDefaultA'];
+  const pickTrees = LEAFY.map(n => n + '.glb').filter(n => nature.includes(n));
+  const pickPines = PINES.map(n => n + '.glb').filter(n => nature.includes(n));
+  const loadedCars = {};
   const tasks = [
-    ...pickCars.map(n => load(`assets/cars/${n}`).then(s => { const f = flatten(s); if (f) models.cars.push(asCar(f)); }).catch(e => console.warn(n, e))),
+    ...[...new Set(parkable)].map(n => load(`assets/cars/${n}`).then(s => { const f = flatten(s); if (f) loadedCars[n] = asCar(f); }).catch(e => console.warn(n, e))),
     ...pickTrees.map(n => load(`assets/nature/${n}`).then(s => { const f = flatten(s); if (f) models.trees.push(f); }).catch(e => console.warn(n, e))),
+    ...pickPines.map(n => load(`assets/nature/${n}`).then(s => { const f = flatten(s); if (f) models.pines.push(f); }).catch(e => console.warn(n, e))),
   ];
   if (playerName) tasks.push(load(`assets/cars/${playerName}`).then(s => { const f = flatten(s); if (f) models.player = asCar(f); }).catch(e => console.warn(e)));
   await Promise.all(tasks);
+  models.cars = parkable.map(n => loadedCars[n]).filter(Boolean);     // keeps the mix's weighting (sedans/SUVs most common)
   return models;
 }
