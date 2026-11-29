@@ -45,8 +45,26 @@ export const texFlat = canvasTex(128, 128, (g, w, h) => {
   for (let i = 0; i < 700; i++) { const c = 175 + Math.random() * 60 | 0; g.fillStyle = `rgb(${c},${c},${c})`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
 });
 
+// 256px = 3 m x 3 m of terracotta rainscreen tiles (Wellington Regional Hospital)
+export const texTerra = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#7a3b26'; g.fillRect(0, 0, w, h);
+  const th = 256 / 5, tw = 256 / 2.5;
+  for (let r = 0; r < 5; r++) for (let c = -1; c < 3; c++) {
+    const v = Math.random();
+    g.fillStyle = `rgb(${172 + v * 30 | 0},${82 + v * 22 | 0},${56 + v * 14 | 0})`;
+    g.fillRect(c * tw + (r % 2 ? tw / 2 : 0) + 2, r * th + 2, tw - 4, th - 4);
+  }
+});
+// 256 x 256 = 3 m wide x 3.8 m floor of glass curtain wall
+export const texGlass = canvasTex(256, 256, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, '#9fc3c8'); gr.addColorStop(0.5, '#4f7f88'); gr.addColorStop(1, '#2f5560');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#26383d'; g.fillRect(0, h - 34, w, 34);                       // floor spandrel
+  g.fillStyle = '#d4d9da'; for (let x = 0; x <= w; x += 128) g.fillRect(x - 3, 0, 6, h); g.fillRect(0, h - 36, w, 4);
+  g.fillStyle = 'rgba(255,255,255,0.12)'; g.beginPath(); g.moveTo(20, 0); g.lineTo(90, 0); g.lineTo(30, h - 40); g.lineTo(0, h - 40); g.fill();
+});
 export const lamTex = map => new THREE.MeshLambertMaterial({ map, vertexColors: true, side: THREE.DoubleSide });
-export const MATS = { house: lamTex(texHouse), shop: lamTex(texShop), big: lamTex(texBig), iron: lamTex(texIron), flat: lamTex(texFlat) };
+export const MATS = { house: lamTex(texHouse), shop: lamTex(texShop), big: lamTex(texBig), iron: lamTex(texIron), flat: lamTex(texFlat), terra: lamTex(texTerra), glass: lamTex(texGlass) };
 export const buckets = Object.fromEntries(Object.keys(MATS).map(k => [k, { p: [], n: [], u: [], c: [] }]));
 
 export function tri(b, A, B, C, uA, uB, uC, col) {

@@ -12,7 +12,7 @@ const CAR_LEN = 4.3;
 export const CAR_YAW = Math.PI;
 
 async function index(kit) {
-  try { const r = await fetch(`assets/${kit}/index.json`); return r.ok ? r.json() : []; } catch { return []; }
+  try { const r = await fetch(`assets/${kit}/index.json`); const j = r.ok ? await r.json() : []; return Array.isArray(j) ? j : []; } catch { return []; }
 }
 const loader = new GLTFLoader();
 const load = url => new Promise((res, rej) => loader.load(url, g => res(g.scene), undefined, rej));

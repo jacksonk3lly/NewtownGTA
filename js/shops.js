@@ -38,11 +38,12 @@ export function sign(p, e, r) {
   const dx = (e.b[0] - e.a[0]) / e.L, dz = (e.b[1] - e.a[1]) / e.L;
   const proj = Math.max(0, Math.min(e.L, (p.x - e.a[0]) * dx + (p.z - e.a[1]) * dz));
   const onVer = e.vy !== undefined;
-  const H = onVer ? 0.6 : 1.3, W = Math.min(e.L - 0.4, (onVer ? 3 : 5) + p.name.length * (onVer ? 0.32 : 0.6), onVer ? 9 : 16);
+  const big = !onVer && p.big, H = onVer ? 0.6 : big ? 2.2 : 1.3;
+  const W = Math.min(e.L - 0.4, big ? 4 + p.name.length * 0.95 : (onVer ? 3 : 5) + p.name.length * (onVer ? 0.32 : 0.6), onVer ? 9 : big ? 30 : 16);
   if (W < 1.5) return;
   const s = Math.max(W / 2 + 0.2, Math.min(e.L - W / 2 - 0.2, proj)), out = onVer ? e.depth + 0.03 : 0.08;
   const cx = e.a[0] + dx * s + e.nx * out, cz = e.a[1] + dz * s + e.nz * out;
-  const y0 = onVer ? e.vy : r.top - 1.6, y1 = y0 + H;
+  const y0 = onVer ? e.vy : r.top - H - (big ? 0.8 : 0.3), y1 = y0 + H;
   const rx = e.nz, rz = -e.nx;                                                 // viewer's right
   const L = [cx - rx * W / 2, cz - rz * W / 2], R = [cx + rx * W / 2, cz + rz * W / 2];
   const k = signJobs.length, col = k % 4, row = Math.floor(k / 4);

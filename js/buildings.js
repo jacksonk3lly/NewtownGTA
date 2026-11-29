@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildLandmark } from './landmarks.js';
 import { toXZ } from './config.js';
 import { addToGrid, isClosed, nearby, pointInPoly, polyArea, ring } from './geom.js';
 import { scene } from './render.js';
@@ -162,6 +163,8 @@ export function emitBuildings(recs) {
     const own = r.wallColor ? new THREE.Color(r.wallColor) : null;
     const L = lidarB?.[id], lid = L && L[1] >= 2 ? L : null;       // ignore near-zero readings (demolished / mis-mapped)
     const gMid = (r.gMin + gMax) / 2, roofCol = L?.[2] ? roofFromAerial(L[2]) : null;
+    const lmTop = buildLandmark(r, lid ? gMid + lid[1] : null, walls, flatRoof);
+    if (lmTop !== null) { r.top = lmTop; continue; }
     if (r.kind === 'house') {
       let top = gMax + (lv ? lv * 2.8 : 3.1), rise;
       if (lid) {                                                   // split measured height into walls + roof
