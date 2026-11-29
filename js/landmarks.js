@@ -33,6 +33,8 @@ export const LANDMARKS = {
   553204227: { name: '169–171 Riddiford St (cream, green trim)', wall: '#efe7cc' },
   // 14 Constable St: two-storey Victorian villa with a double-height verandah (between Newday at 12 and the 2020s flats)
   553204452: { name: '14 Constable St villa', anchor: [-41.3137600, 174.7806744], maxArea: 250, build: (r, ctx) => buildVilla(r, ctx) },
+  // Newtown Library, 11 Constable St (Wellington City Libraries): single-storey 1980s pavilion, glazed gable under a dark brown canopy
+  553203247: { name: 'Newtown Library', street: 'Constable Street', build: (r, ctx) => buildLibrary(r, ctx) },
 };
 
 // Match table entries to building records (by id, else by anchor point). Call once before emitting.
@@ -324,4 +326,89 @@ function buildVilla(r) {
     }
   }
   return EAVE;
+}
+
+// ================= Newtown Library, 11 Constable St =================
+// From the one usable photo (Commons, Tom Ackroyd) + OSM: the footprint's 18 m south edge faces Constable St. The entrance sits at the
+// west (Riddiford) end under a deep dark-brown canopy with white serif LIBRARY + green roundel; red round columns and cream square
+// columns carry the canopy and a shallow asymmetric glazed gable (apex near the west end, falling east); grey block dado; black-framed
+// glazing. Rear 'hall' is a plain flat-roofed box (guessed: no photo of the back/east sides).
+function buildLibrary(r) {
+  const fe = frontEdge(r, 'Constable Street');
+  if (!fe) return null;
+  const F = frame(fe.mx, fe.mz, fe.nx, fe.nz), P = F.P;
+  const pr = r.pts.map(([x, z]) => ({ u: (x - fe.mx) * F.rx + (z - fe.mz) * F.rz, t: -((x - fe.mx) * fe.nx + (z - fe.mz) * fe.nz) }));
+  const tMax = Math.max(...pr.map(p => p.t)), Bd = Math.min(tMax, 14);
+  const ua = (fe.a[0] - fe.mx) * F.rx + (fe.a[1] - fe.mz) * F.rz, ub = (fe.b[0] - fe.mx) * F.rx + (fe.b[1] - fe.mz) * F.rz;
+  const uL = Math.min(ua, ub), uR = Math.max(ua, ub), W = uR - uL;
+  if (W < 8 || Bd < 8) return null;
+  const gAt = (u, o) => { const p = P(u, o, 0); return heightAt(p[0], p[2]); }, gF = Math.max(gAt(uL, 0), gAt(uR, 0), gAt((uL + uR) / 2, 0));
+  const base = r.gMin - 0.6, B = buckets;
+  const brown = C('#4a382d'), red = C('#b52a2d'), cream = C('#e6e2d6'), black = C('#1a1a1c'), dado = C('#b4b5b0');
+  const EAVE = gF + 3.75, CAN = gF + 3.15, IN = -1.9;             // canopy underside, glazing plane inset 1.9 m under it
+  const apexU = uL + Math.min(4.6, W * 0.26), yApex = gF + 7.3, yW = gF + 4.7, yE = gF + 3.9;
+  const rake = u => u <= apexU ? yW + (yApex - yW) * (u - uL) / (apexU - uL) : yApex + (yE - yApex) * (u - apexU) / (uR - apexU);
+
+  // rear + side walls: every footprint edge except the street front, as plain pale render under a flat roof
+  const n = r.pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pr[i], b = pr[(i + 1) % n];
+    if (Math.max(a.t, b.t) < 2.2) continue;
+    const A = r.pts[i], Bp = r.pts[(i + 1) % n], L = Math.hypot(Bp[0] - A[0], Bp[1] - A[1]); if (L < 0.05) continue;
+    wallsFn(B.big, [A, Bp], base, gF, EAVE, 4, 3.2, C('#d7d2c4'));
+  }
+  flatRoofFn(B.flat, r.pts, EAVE, C('#8f918e'));
+
+  // ---- glazing line, set back under the canopy ----
+  const nCol = Math.max(5, Math.round(W / 1.5)), du = W / nCol, doorN = 2;      // door bays at the west (entrance) end
+  for (let i = 0; i < nCol; i++) {
+    const u0 = uL + du * i, u1 = u0 + du;
+    if (i < doorN) fq(B.det, F, u0, u1, gF + 0.05, CAN, IN + 0.03, 'libdoor');
+    else fq(B.det, F, u0, u1, gF + 0.95, CAN, IN + 0.03, 'libglass');
+    box(B.plain, F, u0 - 0.04, u0 + 0.04, IN, IN + 0.1, gF, CAN, black);       // mullions
+  }
+  box(B.plain, F, uL, uR, IN, IN + 0.12, gF, gF + 0.95, dado);               // grey block dado
+  box(B.plain, F, uL, uR, IN - 0.02, IN + 0.14, gF - 0.4, gF, C('#9a9a95'));
+  // canopy slab and fascia (brown), soffit lit by downlights
+  box(B.plain, F, uL - 0.1, uR + 0.1, IN, 0.12, CAN, CAN + 0.7, brown);
+  fq(B.det, F, uL + 0.3, Math.min(uR - 0.3, apexU - 0.35), CAN + 0.02, CAN + 0.68, 0.14, 'libsign');   // LIBRARY sign on the west end of the fascia
+  for (let u = uL + 1.5; u < uR - 0.5; u += 2.6) box(B.plain, F, u - 0.12, u + 0.12, -1.2, -1.0, CAN - 0.02, CAN, C('#f4efd8'));   // downlights
+
+  // ---- clerestory gable above the canopy ----
+  const cN = Math.max(6, Math.round(W / 1.4));
+  for (let i = 0; i < cN; i++) {
+    const u0 = uL + W * i / cN, u1 = uL + W * (i + 1) / cN, y0 = CAN + 0.7;
+    const uv = detUV('libglass');
+    quad(B.det, P(u0, IN + 0.5, y0), P(u1, IN + 0.5, y0), P(u1, IN + 0.5, rake(u1) - 0.35), P(u0, IN + 0.5, rake(u0) - 0.35), WHITE, uv);
+    box(B.plain, F, u0 - 0.04, u0 + 0.04, IN + 0.45, IN + 0.6, y0, rake(u0) - 0.3, black);
+  }
+  box(B.plain, F, uL, uR, IN + 0.45, IN + 0.62, CAN + 1.9, CAN + 2.0, black);   // transom
+  // rakes: dark brown fascia boards following the roof edge, plus the two roof planes (iron, brown) running back
+  const rk = (u0, u1) => beam(B.plain, P(u0, 0.4, rake(u0) + 0.05), P(u1, 0.4, rake(u1) + 0.05), 0.4, brown);
+  rk(uL, apexU); rk(apexU, uR);
+  const roofC = C('#5a4a42'), top = (u, t) => P(u, t, rake(u));
+  const quadUV = (A, Bq, Cc, D) => { tri(B.iron, A, Bq, Cc, [0, 0], [1, 0], [1, 2], roofC); tri(B.iron, A, Cc, D, [0, 0], [1, 2], [0, 2], roofC); };
+  quadUV(top(uL - 0.3, 0.45), top(apexU, 0.45), top(apexU, -Bd), top(uL - 0.3, -Bd));
+  quadUV(top(apexU, 0.45), top(uR + 0.3, 0.45), top(uR + 0.3, -Bd), top(apexU, -Bd));
+  // soffit under the front rake and gable-end infill at the back
+  for (const [u0, u1] of [[uL, apexU], [apexU, uR]]) quad(B.plain, P(u0, 0.4, rake(u0) - 0.3), P(u1, 0.4, rake(u1) - 0.3), P(u1, IN + 0.5, rake(u1) - 0.3), P(u0, IN + 0.5, rake(u0) - 0.3), brown);
+
+  // ---- columns: red round (full height at the apex, shorter at the east), cream square between ----
+  const cols = [[0.25, 'brown', 0.2], [apexU - uL, 'red', 0.3], [8.3, 'cream', 0.2], [11.9, 'cream', 0.2], [W - 2.2, 'red', 0.3], [W - 0.25, 'brown', 0.2]];
+  for (const [d, kind, hw] of cols) {
+    const u = Math.min(uR - 0.2, uL + d), top2 = kind === 'red' ? Math.max(CAN + 1.2, rake(u) - 0.5) : CAN;
+    if (kind === 'red') {                                                          // round column: 8-sided prism
+      const ring = Array.from({ length: 8 }, (_, k) => [Math.cos(k * Math.PI / 4) * hw, Math.sin(k * Math.PI / 4) * hw]);
+      for (let k = 0; k < 8; k++) { const [a1, b1] = ring[k], [a2, b2] = ring[(k + 1) % 8];
+        quad(B.plain, P(u + a1, -0.1 + b1, gF - 0.1), P(u + a2, -0.1 + b2, gF - 0.1), P(u + a2, -0.1 + b2, top2), P(u + a1, -0.1 + b1, top2), red); }
+    } else box(B.plain, F, u - hw, u + hw, -0.3, -0.1, gF - 0.1, top2, kind === 'cream' ? cream : brown);
+  }
+  // red after-hours book return drawers + a P30/P10 parking sign pole at the west end of the kerb
+  box(B.plain, F, uL + 3.2, uL + 4.8, IN + 0.1, IN + 0.3, gF + 0.1, gF + 0.7, red);
+  const pole = P(uL + 1.4, 2.6, 0), pg = heightAt(pole[0], pole[2]);
+  beam(B.plain, [pole[0], pg, pole[2]], [pole[0], pg + 3.1, pole[2]], 0.09, C('#555a5e'));
+  box(B.plain, F, uL + 1.25, uL + 1.55, 2.55, 2.59, pg + 2.55, pg + 3.05, C('#1b5fa8'));
+  box(B.plain, F, uL + 1.25, uL + 1.55, 2.55, 2.59, pg + 2.0, pg + 2.5, C('#1b5fa8'));
+  r.pois = r.pois.filter(p => !/library/i.test(p.name));   // the building is its own sign
+  return yApex;
 }

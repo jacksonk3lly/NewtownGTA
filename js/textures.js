@@ -427,6 +427,7 @@ export const DET_REG = {
   win2: [0, 0, 256, 192], win1: [256, 0, 128, 192], vwin: [384, 0, 128, 256], door: [512, 0, 128, 256], shopfront: [640, 0, 384, 256],
   lace: [0, 256, 256, 64], bracket: [0, 320, 64, 64], balus: [256, 256, 256, 96], fence: [512, 256, 256, 128], leaves: [768, 256, 256, 256],
   moon: [0, 512, 256, 256], hq: [256, 512, 512, 128], igc: [256, 640, 512, 128], pizza: [768, 512, 256, 96], music: [768, 640, 128, 128],
+  libsign: [0, 768, 512, 80], libglass: [512, 768, 128, 128], libdoor: [640, 768, 128, 256],
 };
 export const DET_SIZE = 1024;
 export function detUV(name) {
@@ -555,6 +556,24 @@ export const texDetail = canvasTex(DET_SIZE, DET_SIZE, g => {
     g.fillStyle = '#4b4b48'; fitText(g, 'INTERGALACTIC', x + w / 2, y + 44, w * 0.9, 64); fitText(g, 'COFFEE', x + w / 2, y + 98, w * 0.5, 38); }
   { const [x, y, w, h] = R.pizza; g.fillStyle = '#eceae2'; g.fillRect(x, y, w, h); g.fillStyle = '#3a3a38'; fitText(g, 'PIZZA', x + w / 2, y + h / 2 + 3, w * 0.8, 64); }
   { const [x, y, w, h] = R.music; g.fillStyle = '#c9a466'; g.fillRect(x, y, w, h); g.fillStyle = '#2b2116'; fitText(g, 'MUSIC', x + w / 2, y + 42, w * 0.84, 36); fitText(g, 'VENUE', x + w / 2, y + 86, w * 0.84, 36); }
+  // Newtown Library: dark brown sign band with white serif LIBRARY + green-and-white Wellington City Libraries roundel
+  { const [x, y, w, h] = R.libsign; g.fillStyle = '#4b3a30'; g.fillRect(x, y, w, h);
+    g.fillStyle = '#e9e7df'; g.beginPath(); g.arc(x + 44, y + h / 2, 26, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = '#3d8f4a'; g.lineWidth = 7; g.beginPath(); g.arc(x + 44, y + h / 2, 17, 0.3, Math.PI * 1.7); g.stroke();
+    g.fillStyle = '#3d8f4a'; g.fillRect(x + 38, y + h / 2 - 6, 12, 12);
+    g.fillStyle = '#f4f2ea'; g.font = '700 62px "Times New Roman", Georgia, serif'; g.textBaseline = 'middle'; g.fillText('LIBRARY', x + 92, y + h / 2 + 4); }
+  // library glazing: black-framed pane, dark interior with the sky reflected, a bright strip of ceiling light
+  { const [x, y, w, h] = R.libglass; const gr = g.createLinearGradient(x, y, x + w * 0.6, y + h); gr.addColorStop(0, '#7d95a6'); gr.addColorStop(0.45, '#2f3f4a'); gr.addColorStop(1, '#14191d');
+    g.fillStyle = gr; g.fillRect(x, y, w, h);
+    g.fillStyle = 'rgba(230,238,242,0.14)'; g.beginPath(); g.moveTo(x + 14, y); g.lineTo(x + 52, y); g.lineTo(x + 8, y + h); g.lineTo(x, y + h); g.lineTo(x, y + 40); g.fill();
+    g.fillStyle = 'rgba(214,190,120,0.3)'; for (let i = 0; i < 7; i++) g.fillRect(x + 8 + i * 17, y + h - 30 - RND() * 22, 9, 40);   // book spines
+    g.fillStyle = '#17171a'; g.fillRect(x, y, w, 6); g.fillRect(x, y + h - 6, w, 6); g.fillRect(x, y, 6, h); g.fillRect(x + w - 6, y, 6, h); }
+  // library entrance: pair of glass doors in white-painted frames, push plates, notices
+  { const [x, y, w, h] = R.libdoor; g.fillStyle = '#e9e8e2'; g.fillRect(x, y, w, h);
+    for (const dx of [8, w / 2 + 3]) { const gr = g.createLinearGradient(x, y, x + w, y + h); gr.addColorStop(0, '#6f8795'); gr.addColorStop(1, '#1b2329');
+      g.fillStyle = gr; g.fillRect(x + dx, y + 10, w / 2 - 14, h - 56);
+      g.fillStyle = '#d4d2ca'; g.fillRect(x + dx, y + h - 40, w / 2 - 14, 36); g.fillStyle = '#9a9890'; g.fillRect(x + dx + (dx < w / 2 ? w / 2 - 28 : 4), y + 130, 5, 46); }
+    g.fillStyle = '#f2d84a'; g.fillRect(x + 14, y + 70, 16, 22); g.fillRect(x + w - 34, y + 90, 16, 22); }
   atlasGrime(g, DET_SIZE);
 });
 texDetail.wrapS = texDetail.wrapT = THREE.ClampToEdgeWrapping;

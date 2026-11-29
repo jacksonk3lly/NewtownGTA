@@ -23,13 +23,13 @@ export function resolveView(recs) {
   }
   const id = +viewParams.get('lm'), r = recs.find(b => b.id === id) || recs.find(b => b.lm && b.lm.anchorId === id);
   if (!r) { console.warn('view: building not found', id); return null; }
-  const fe = frontEdge(r), view = viewParams.get('view') || 'front';
+  const fe = frontEdge(r, r.lm?.street), view = viewParams.get('view') || 'front';
   // facade frame: n = outward normal of the street-facing edge, e = along the edge
   const n = fe ? [fe.nx, fe.nz] : [0, 1], e = fe ? [fe.dx, fe.dz] : [1, 0];
-  const size = Math.sqrt(r.area || 100), dist = num(viewParams.get('dist'), Math.max(14, size * 1.5));
+  const size = Math.sqrt(r.area || 100), dist = num(viewParams.get('dist'), Math.max(9, Math.min(20, size * 0.55)));
   const ang = { front: 0, corner: 40, side: 90, aerial: 25 }[view] ?? 0, a = ang * Math.PI / 180;
   const dir = [n[0] * Math.cos(a) + e[0] * Math.sin(a), n[1] * Math.cos(a) + e[1] * Math.sin(a)];   // camera sits this way from the building
-  const cx = fe ? (fe.mx + (r.cx - fe.mx) * 0.5) : r.cx, cz = fe ? (fe.mz + (r.cz - fe.mz) * 0.5) : r.cz;
+  const cx = fe ? fe.mx : r.cx, cz = fe ? fe.mz : r.cz;   // aim at the middle of the street-facing edge
   const x = cx + dir[0] * dist, z = cz + dir[1] * dist, ground = heightAt(x, z);
   const eye = view === 'aerial' ? dist * 0.9 + 6 : num(viewParams.get('h'), 1.7);
   const ty = heightAt(cx, cz) + (r.top ? (r.top - r.gMin) * 0.4 : 3);
