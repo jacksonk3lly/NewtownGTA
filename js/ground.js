@@ -17,7 +17,7 @@ export function indexRoadAreas(roads) {
     const reach = (ROAD_W[t] ?? (foot ? 1.6 : 5)) / 2 + (foot || t === 'service' ? 0.8 : 2.6 + 0.6);
     const pts = w.geometry.map(p => toXZ(p.lat, p.lon));
     for (let i = 1; i < pts.length; i++) {
-      const [ax, az] = pts[i - 1], [bx, bz] = pts[i], seg = { ax, az, bx, bz, r: reach };
+      const [ax, az] = pts[i - 1], [bx, bz] = pts[i], seg = { ax, az, bx, bz, r: reach, hw: foot ? 0 : (ROAD_W[t] ?? 5) / 2 };
       for (let gx = Math.floor((Math.min(ax, bx) - reach) / CELL); gx <= Math.floor((Math.max(ax, bx) + reach) / CELL); gx++)
         for (let gz = Math.floor((Math.min(az, bz) - reach) / CELL); gz <= Math.floor((Math.max(az, bz) + reach) / CELL); gz++) {
           const k = gx + ',' + gz; if (!segGrid.has(k)) segGrid.set(k, []); segGrid.get(k).push(seg);
@@ -32,6 +32,18 @@ function nearRoad(x, z) {
     const dx = s.bx - s.ax, dz = s.bz - s.az;
     const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1)));
     if (Math.hypot(x - (s.ax + t * dx), z - (s.az + t * dz)) < s.r) return true;
+  }
+  return false;
+}
+// true if (x, z) is on the drivable carriageway (used to keep tree trunks off the road)
+export function onCarriageway(x, z, margin = 0.6) {
+  const c = segGrid?.get(Math.floor(x / CELL) + ',' + Math.floor(z / CELL));
+  if (!c) return false;
+  for (const s of c) {
+    if (!s.hw) continue;
+    const dx = s.bx - s.ax, dz = s.bz - s.az;
+    const t = Math.max(0, Math.min(1, ((x - s.ax) * dx + (z - s.az) * dz) / (dx * dx + dz * dz || 1)));
+    if (Math.hypot(x - (s.ax + t * dx), z - (s.az + t * dz)) < s.hw + margin) return true;
   }
   return false;
 }

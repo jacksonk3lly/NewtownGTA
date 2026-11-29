@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { isTouch, toXZ } from './config.js';
 import { hitsBuilding, isClosed, pointInPoly, polyArea, ring } from './geom.js';
-import { models } from './models.js';
+import { onCarriageway } from './ground.js';
+import { psxTrees } from './psxtrees.js';
 import { scene } from './render.js';
 import { heightAt } from './terrain.js';
 
@@ -34,15 +35,16 @@ function scatter(els) {
 
 export function makeTrees(els, lidar) {
   const MAX = isTouch ? 2500 : 9000;
-  let list = lidar?.length ? lidar.filter(([x, z, h]) => h <= 34 && !hitsBuilding(x, z)) : scatter(els);
+  let list = (lidar?.length ? lidar.filter(([x, z, h]) => h <= 34) : scatter(els)).filter(([x, z]) => !hitsBuilding(x, z) && !onCarriageway(x, z));
   if (list.length > MAX) { const step = list.length / MAX; list = Array.from({ length: MAX }, (_, i) => list[Math.floor(i * step)]); }   // even spread, not just the tallest
   // each entry: [x, z, height, crownRadius]; 0 = pick a random size
   for (const t of list) { if (!t[2]) t[2] = 6 + Math.random() * 6; if (!t[3]) t[3] = t[2] * 0.33; }
   const N = list.length; if (!N) return 0;
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
 
-  if (models.trees.length) {
-    const V = [...models.trees, ...models.pines], per = V.map(() => []), nL = models.trees.length, nP = models.pines.length;
+  const P = psxTrees();
+  if (P.trees.length) {
+    const V = [...P.trees, ...P.pines], per = V.map(() => []), nL = P.trees.length, nP = P.pines.length;
     list.forEach((t, i) => per[t[2] > 16 && nP ? nL + (i % nP) : i % nL].push(t));        // tall Town Belt trees -> pines
     V.forEach((v, k) => {
       if (!per[k].length) return;
