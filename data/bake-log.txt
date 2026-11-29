@@ -1,23 +1,21 @@
-curl: (7) Failed to connect to overpass-api.de port 443 after 200 ms: Could not connect to server
+curl: (7) Failed to connect to overpass-api.de port 443 after 201 ms: Could not connect to server
 curl: (28) Operation timed out after 240001 milliseconds with 0 bytes received
-curl: (28) Operation timed out after 240000 milliseconds with 0 bytes received
-curl: (28) Operation timed out after 240000 milliseconds with 0 bytes received
-curl: (22) The requested URL returned error: 504
--rw-r--r-- 1 runner runner 6.1M Nov 29 14:32 data/newtown-osm.json
+curl: (28) Operation timed out after 240001 milliseconds with 0 bytes received
+-rw-r--r-- 1 runner runner 6.1M Nov 29 22:43 data/newtown-osm.json
 cars: already present
 nature: already present
 5.6M	assets/cars
 3.6M	assets/nature
-14:32:37 5393 buildings
-14:32:37 https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/wellington-city_2025/dem_1m/2193/collection.json: 12 items
-14:32:38   1 tiles overlap Newtown
-14:32:39 https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/wellington-city_2025/dsm_1m/2193/collection.json: 12 items
-14:32:39   1 tiles overlap Newtown
-14:32:39 reading wellington-city_2025: 1 DEM + 1 DSM tiles
-14:32:45   coverage now 100.0%
-14:32:47 https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/wellington_2025_0.075m/rgb/2193/collection.json: 505 items
-14:32:57   16 tiles overlap Newtown
-14:32:57 reading aerial wellington_2025_0.075m: 16 tiles at 0.3 m
-14:33:18 heights for 5393 buildings, colours for 5229
-14:33:18 ground grid 754x1059
-14:33:18 8033 trees
+22:43:55 5392 buildings
+22:43:56 https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/wellington-city_2025/dem_1m/2193/collection.json: 12 items
+22:43:56   1 tiles overlap Newtown
+22:43:57 https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/wellington-city_2025/dsm_1m/2193/collection.json: 12 items
+22:43:58   1 tiles overlap Newtown
+22:43:58 reading wellington-city_2025: 1 DEM + 1 DSM tiles
+22:44:04   coverage now 100.0%
+22:44:05 https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/wellington_2025_0.075m/rgb/2193/collection.json: 505 items
+22:44:15   16 tiles overlap Newtown
+22:44:15 reading aerial wellington_2025_0.075m: 16 tiles at 0.3 m
+22:44:36 heights for 5392 buildings, colours for 5228
+22:44:36 ground grid 754x1059
+22:44:36 8035 trees
