@@ -7,7 +7,7 @@ import { roadInfo } from './roads.js';
 import { addToGrid, isClosed, nearby, pointInPoly, polyArea, ring } from './geom.js';
 import { scene } from './render.js';
 import { heightAt } from './terrain.js';
-import { MATS, buckets, tri } from './textures.js';
+import { MATS, asAttr, buckets, tri } from './textures.js';
 
 // ================= Buildings =================
 export const HOUSE_WALL = ['#f3efe6', '#efe4cc', '#cddce3', '#bccbaa', '#e2c2a8', '#f1dc96', '#a9c0d2', '#7f9c84', '#c96a55', '#ffffff', '#e9e1d3', '#d8c7e0'];
@@ -223,9 +223,9 @@ export function emitBuildings(recs) {
 }
 export function bucketGeo(b) {
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
+  g.setAttribute('position', asAttr(b.p, 3));
+  g.setAttribute('normal', asAttr(b.n, 3));
+  g.setAttribute('uv', asAttr(b.u, 2));
+  g.setAttribute('color', asAttr(b.c, 3));
   return g;
 }

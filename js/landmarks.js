@@ -5,7 +5,7 @@ import { pointInPoly } from './geom.js';
 import { scene } from './render.js';
 import { roadInfo } from './roads.js';
 import { heightAt } from './terrain.js';
-import { MATS, buckets, detUV, tri } from './textures.js';
+import { MATS, asAttr, buckets, detUV, mkBucket, tri } from './textures.js';
 
 // ================= Hand-tuned landmarks =================
 // Keyed by OpenStreetMap way id. Three flavours:
@@ -79,11 +79,11 @@ export function landmarkAfter(r) {
 // ================= Geometry helpers =================
 const C = hex => new THREE.Color(hex), WHITE = new THREE.Color(1, 1, 1);
 // Signs placed after the verandahs exist (from shops.js) go here and are flushed by flushLandmarkSigns().
-const lateB = { p: [], n: [], u: [], c: [] };
+const lateB = mkBucket();
 export function flushLandmarkSigns() {
   if (!lateB.p.length) return;
   const g = new THREE.BufferGeometry();
-  for (const [k, n] of [['p', 'position'], ['n', 'normal'], ['u', 'uv'], ['c', 'color']]) g.setAttribute(n, new THREE.Float32BufferAttribute(lateB[k], k === 'u' ? 2 : 3));
+  for (const [k, n] of [['p', 'position'], ['n', 'normal'], ['u', 'uv'], ['c', 'color']]) g.setAttribute(n, asAttr(lateB[k], k === 'u' ? 2 : 3));
   const m = new THREE.Mesh(g, MATS.det); m.castShadow = true; m.receiveShadow = true; scene.add(m);
   lateB.p = []; lateB.n = []; lateB.u = []; lateB.c = [];
 }

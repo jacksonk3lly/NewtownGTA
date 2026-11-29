@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { isTouch, toXZ } from './config.js';
 import { canvasTex, scene } from './render.js';
 import { heightAt } from './terrain.js';
-import { pxTex, tri } from './textures.js';
+import { mkBucket, pxTex, tri } from './textures.js';
 import { bucketGeo } from './buildings.js';
 import { FOOT, ROAD_W } from './roads.js';
 
@@ -136,7 +136,7 @@ const off2 = (smp, off) => [smp.x + smp.nx * off, smp.z + smp.nz * off];
 const bbox = pts => [Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1]))];
 
 export function buildRoadMeshes(roads) {
-  const B = { asphalt: { p: [], n: [], u: [], c: [] }, path: { p: [], n: [], u: [], c: [] }, kerb: { p: [], n: [], u: [], c: [] }, line: { p: [], n: [], u: [], c: [] } };
+  const B = { asphalt: mkBucket(), path: mkBucket(), kerb: mkBucket(), line: mkBucket() };
   const drive = roads.filter(w => !FOOT.has(w.tags.highway) && w.tags.highway !== 'track' && !w.tags.bridge && !w.tags.tunnel);
   const R = drive.map(w => {
     const t = w.tags.highway, pts = w.geometry.map(p => toXZ(p.lat, p.lon));

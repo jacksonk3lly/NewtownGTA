@@ -562,7 +562,25 @@ export const lamTex = map => new THREE.MeshLambertMaterial({ map, vertexColors: 
 export const MATS = { house: lamTex(texHouse), shop: lamTex(texShop), big: lamTex(texBig), iron: lamTex(texIron), flat: lamTex(texFlat), terra: lamTex(texTerra), glass: lamTex(texGlass),
   board: lamTex(texBoard), plain: new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }),
   det: new THREE.MeshLambertMaterial({ map: texDetail, vertexColors: true, side: THREE.DoubleSide, alphaTest: 0.5 }) };
-export const buckets = Object.fromEntries(Object.keys(MATS).map(k => [k, { p: [], n: [], u: [], c: [] }]));
+
+
+// Growable Float32 storage for geometry buckets: ~4x less memory than plain JS number arrays,
+// and handed to the GPU without a copy (see asAttr). Supports push(...) and length get/set.
+export class F32 {
+  constructor() { this.a = new Float32Array(1024); this.n = 0; }
+  push(...v) {
+    if (this.n + v.length > this.a.length) { const b = new Float32Array(Math.max(this.a.length * 2, this.n + v.length)); b.set(this.a.subarray(0, this.n)); this.a = b; }
+    for (let i = 0; i < v.length; i++) this.a[this.n++] = v[i];
+    return this.n;
+  }
+  get length() { return this.n; }
+  set length(v) { this.n = Math.min(v, this.n); }
+  view() { return this.a.subarray(0, this.n); }
+}
+export const mkBucket = () => ({ p: new F32(), n: new F32(), u: new F32(), c: new F32() });
+function release() { this.array = null; }   // free the CPU copy once the GPU has it (bounding spheres are computed before upload)
+export const asAttr = (arr, size) => new THREE.BufferAttribute(arr.view ? arr.view().slice() : new Float32Array(arr), size).onUpload(release);
+export const buckets = Object.fromEntries(Object.keys(MATS).map(k => [k, mkBucket()]));
 
 export function tri(b, A, B, C, uA, uB, uC, col) {
   const ux = B[0] - A[0], uy = B[1] - A[1], uz = B[2] - A[2], vx = C[0] - A[0], vy = C[1] - A[1], vz = C[2] - A[2];

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mkBucket, asAttr } from './textures.js';
 import { isTouch } from './config.js';
 import { scene } from './render.js';
 
@@ -20,7 +21,7 @@ export function detailBucket(key, x, z) {
   const i = Math.floor(x / DCELL), j = Math.floor(z / DCELL), ck = i + ',' + j;
   let c = chunks.get(ck);
   if (!c) chunks.set(ck, c = { i, j, b: {}, group: null });
-  return c.b[key] || (c.b[key] = { p: [], n: [], u: [], c: [] });
+  return c.b[key] || (c.b[key] = mkBucket());
 }
 // Coarse always-visible buckets for building shells (walls/roofs/windows): one mesh per key per SCELL
 // cell, so thousands of houses cost few draw calls but are still frustum-culled. Same material keys
@@ -31,7 +32,7 @@ export function shellBucket(key, x, z) {
   const ck = Math.floor(x / SCELL) + ',' + Math.floor(z / SCELL);
   let c = shells.get(ck);
   if (!c) shells.set(ck, c = {});
-  return c[key] || (c[key] = { p: [], n: [], u: [], c: [] });
+  return c[key] || (c[key] = mkBucket());
 }
 function flushShells() {
   let tris = 0;
@@ -39,10 +40,10 @@ function flushShells() {
     const b = c[key], mat = mats.get(key);
     if (!b.p.length || !mat) continue;
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
-    geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
-    geo.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
+    geo.setAttribute('position', asAttr(b.p, 3));
+    geo.setAttribute('normal', asAttr(b.n, 3));
+    geo.setAttribute('uv', asAttr(b.u, 2));
+    geo.setAttribute('color', asAttr(b.c, 3));
     const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; scene.add(m);
     tris += b.p.length / 9;
   }
@@ -59,10 +60,10 @@ export function flushDetail() {
       const b = c.b[key], mat = mats.get(key);
       if (!b.p.length || !mat) continue;
       const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
-      geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
-      geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
-      geo.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
+      geo.setAttribute('position', asAttr(b.p, 3));
+      geo.setAttribute('normal', asAttr(b.n, 3));
+      geo.setAttribute('uv', asAttr(b.u, 2));
+      geo.setAttribute('color', asAttr(b.c, 3));
       const m = new THREE.Mesh(geo, mat); m.castShadow = always.has(key) || !isTouch; m.receiveShadow = true;
       if (always.has(key)) scene.add(m); else g.add(m);
       tris += b.p.length / 9;

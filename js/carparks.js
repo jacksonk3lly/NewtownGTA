@@ -6,7 +6,7 @@ import { scene } from './render.js';
 import { FOOT, ROAD_W, spawn } from './roads.js';
 import { CAR_PAINT } from './streets.js';
 import { heightAt } from './terrain.js';
-import { tri } from './textures.js';
+import { mkBucket, tri } from './textures.js';
 import { bucketGeo, obb } from './buildings.js';
 
 // ================= Surface car parks: painted stalls + parked cars =================
@@ -97,7 +97,7 @@ export function fillCarparks(ways) {
     for (let i = 1; i < p.length; i++) service.push([...p[i - 1], ...p[i], (ROAD_W.service ?? 3.5) / 2]);
   }
   const clear = (x, z) => !hitsBuilding(x, z) && !onRoad(x, z) && !(spawn && Math.hypot(x - spawn.x, z - spawn.z) < 25);
-  const parked = [], lines = { p: [], n: [], u: [], c: [] };
+  const parked = [], lines = mkBucket();
   // Stalls already laid (all lots: some OSM car parks overlap), hashed by centre on a 6 m grid
   const taken = new Map(), ck = (x, z) => Math.floor(x / 6) * 100003 + Math.floor(z / 6);
   const free = st => {

@@ -5,10 +5,10 @@ import { canvasTex, scene } from './render.js';
 import { roadInfo } from './roads.js';
 import { heightAt } from './terrain.js';
 import { flushLandmarkSigns } from './landmarks.js';
-import { tri } from './textures.js';
+import { mkBucket, tri } from './textures.js';
 
 // ---- Verandahs + shop signs (Riddiford St style) ----
-export const verB = { p: [], n: [], u: [], c: [] }, signB = { p: [], n: [], u: [], c: [] }, posts = [];
+export const verB = mkBucket(), signB = mkBucket(), posts = [];
 export const ATLAS_W = isTouch ? 1024 : 2048, ATLAS_H = ATLAS_W * 2, SLOT_W = ATLAS_W / 4, SLOT_H = SLOT_W * 0.15625;
 export const SLOTS = 4 * Math.floor(ATLAS_H / SLOT_H), signJobs = [];
 export const VER_COLS = ['#2f3236', '#e8e4da', '#3e4a3f', '#5a2f2a', '#26384a'];
