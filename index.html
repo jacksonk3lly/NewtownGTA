@@ -15,6 +15,14 @@
   #pad div{display:flex;gap:10px}
   #pad button{pointer-events:auto;width:66px;height:66px;border-radius:50%;border:0;background:#fff3;color:#fff;font-size:24px;backdrop-filter:blur(4px);-webkit-user-select:none;user-select:none}
   #pad button.on{background:#fff8}
+  #mini{position:fixed;left:12px;bottom:14px;width:170px;height:170px;pointer-events:none}
+  @media (pointer:coarse){#mini{left:auto;right:12px;top:44px;bottom:auto;width:120px;height:120px}}
+  #mapbtn{position:fixed;right:12px;top:44px;padding:8px 14px;border:0;border-radius:18px;background:#1b1d20cc;color:#fff;font:600 14px system-ui}
+  @media (pointer:coarse){#mapbtn{top:172px}}
+  #bigmap{position:fixed;inset:0;display:none;background:#d9d4c7;z-index:5}
+  #bigcanvas{width:100%;height:100%;touch-action:none;cursor:grab}
+  #bigmap header{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#1b1d20dd;color:#fff;font:14px system-ui}
+  #mapclose{border:0;border-radius:16px;padding:8px 14px;background:#fff;color:#111;font:600 14px system-ui}
 </style>
 <script type="importmap">
 { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
@@ -24,6 +32,9 @@
 <div id="status">Loading Newtown…</div>
 <div id="hud"><span id="street"></span><span id="speed"></span></div>
 <div id="credits">Map © OpenStreetMap contributors · Terrain: AWS Terrain Tiles (incl. LINZ CC BY 4.0)</div>
+<canvas id="mini" width="340" height="340"></canvas>
+<button id="mapbtn">Map <small>(M)</small></button>
+<div id="bigmap"><canvas id="bigcanvas"></canvas><header><b>Newtown</b><span>Drag to move · pinch or scroll to zoom</span><button id="mapclose">Close</button></header></div>
 <div id="pad">
   <div><button data-k="left">◀</button><button data-k="right">▶</button></div>
   <div><button data-k="back">▼</button><button data-k="fwd">▲</button></div>
@@ -364,7 +375,7 @@ function assignPOIs(recs, els) {
     p.brand = brandStyle(p.name, p.tags);
     if (p.brand?.wall) p.rec.wallColor = p.brand.wall;
   }
-  return pois.filter(p => p.rec).length;
+  return pois.filter(p => p.rec);
 }
 function emitBuildings(recs) {
   for (const r of recs) {
@@ -748,7 +759,7 @@ const clock = new THREE.Clock(), camPos = new THREE.Vector3(), tmp = new THREE.V
 let frame = 0;
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
-  const [fx, fz] = updateCar(dt);
+  const [fx, fz] = updateCar(mapOpen ? 0 : dt);
   let back = 11;
   while (back > 3 && hitsBuilding(state.x - fx * back, state.z - fz * back)) back -= 1;
   const cx = state.x - fx * back, cz = state.z - fz * back;
@@ -762,10 +773,131 @@ function tick() {
     $('street').textContent = nearestStreet(state.x, state.z) ?? '';
     $('speed').textContent = Math.round(Math.abs(state.speed) * 3.6) + ' km/h';
   }
-  renderer.render(scene, camera);
+  if (mapOpen) drawBig(); else { if (frame % 2 === 0) drawMini(); renderer.render(scene, camera); }
   requestAnimationFrame(tick);
 }
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+
+// ================= Map: minimap + full map (M) =================
+let mapImg = null, MS = 1, mapOpen = false;
+const view = { x: 0, z: 0, zoom: 1 };                  // big map: centre (world) + px per metre
+function buildMap(ways, pois) {
+  const size = isTouch ? 1600 : 2400;
+  MS = size / Math.max(IN.w, IN.d);
+  const cw = Math.round(IN.w * MS), ch = Math.round(IN.d * MS);
+  mapImg = document.createElement('canvas'); mapImg.width = cw; mapImg.height = ch;
+  const g = mapImg.getContext('2d');
+  const XY = p => { const [x, z] = toXZ(p.lat, p.lon); return [(x - IN.minX) * MS, (z - IN.minZ) * MS]; };
+  const path = (geom, close) => { g.beginPath(); geom.forEach((p, i) => { const [X, Y] = XY(p); i ? g.lineTo(X, Y) : g.moveTo(X, Y); }); if (close) g.closePath(); };
+  g.fillStyle = '#e9e5da'; g.fillRect(0, 0, cw, ch);
+  const AREAS = [
+    [t => ['grass', 'meadow', 'village_green', 'recreation_ground', 'cemetery'].includes(t.landuse) || ['park', 'garden', 'playground', 'pitch', 'sports_centre'].includes(t.leisure), '#c3dba4'],
+    [t => t.landuse === 'forest' || ['wood', 'scrub', 'heath'].includes(t.natural), '#9fc387'],
+    [t => t.amenity === 'parking', '#d6d2c8'],
+    [t => t.natural === 'water', '#a8cde6'],
+  ];
+  for (const [test, col] of AREAS) { g.fillStyle = col; for (const w of ways) if (!w.tags.building && !w.tags.highway && isClosed(w) && test(w.tags)) { path(w.geometry, true); g.fill(); } }
+  g.fillStyle = '#cdc6b8'; g.strokeStyle = '#b3ab9b'; g.lineWidth = 1;
+  for (const w of ways) if (w.tags.building && isClosed(w)) { path(w.geometry, true); g.fill(); g.stroke(); }
+  g.lineCap = g.lineJoin = 'round';
+  const roads = ways.filter(w => w.tags.highway), wOf = t => ROAD_W[t] ?? (FOOT.has(t) ? 1.6 : 5);
+  const MAIN = new Set(['primary', 'secondary', 'tertiary']);
+  for (const pass of [0, 1]) for (const w of roads) {
+    const t = w.tags.highway, foot = FOOT.has(t);
+    if (foot && pass === 0) continue;
+    g.setLineDash(foot ? [3, 3] : []);
+    g.strokeStyle = foot ? '#b9a98f' : pass ? (MAIN.has(t) ? '#f7d774' : '#ffffff') : '#b5ae9f';
+    g.lineWidth = Math.max(foot ? 1 : 2, (foot ? 1.2 : wOf(t) + (pass ? 0 : 1.6)) * MS);
+    path(w.geometry); g.stroke();
+  }
+  g.setLineDash([]);
+  // street names along each road's longest segment
+  const best = new Map();
+  for (const w of roads) {
+    const name = w.tags.name; if (!name || FOOT.has(w.tags.highway)) continue;
+    for (let i = 1; i < w.geometry.length; i++) {
+      const [ax, ay] = XY(w.geometry[i - 1]), [bx, by] = XY(w.geometry[i]), L = Math.hypot(bx - ax, by - ay);
+      if (!best.has(name) || best.get(name).L < L) best.set(name, { L, ax, ay, bx, by });
+    }
+  }
+  const fs = Math.max(11, 3.2 * MS);
+  g.font = `600 ${fs}px "Helvetica Neue", Arial, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  for (const [name, s] of best) {
+    if (g.measureText(name).width > s.L * 1.6) continue;
+    let ang = Math.atan2(s.by - s.ay, s.bx - s.ax); if (ang > Math.PI / 2) ang -= Math.PI; if (ang < -Math.PI / 2) ang += Math.PI;
+    g.save(); g.translate((s.ax + s.bx) / 2, (s.ay + s.by) / 2); g.rotate(ang);
+    g.lineWidth = 3; g.strokeStyle = '#ffffffd0'; g.strokeText(name, 0, 0); g.fillStyle = '#3d3a33'; g.fillText(name, 0, 0);
+    g.restore();
+  }
+  // shops: dots, and names for the landmarks
+  for (const p of pois) {
+    const X = (p.x - IN.minX) * MS, Y = (p.z - IN.minZ) * MS;
+    g.fillStyle = p.brand ? (p.brand.sign || '#d0473c') : '#6a7fa8';
+    g.beginPath(); g.arc(X, Y, p.brand ? 5 : 3, 0, Math.PI * 2); g.fill();
+    if (p.brand) {
+      g.font = `700 ${fs * 1.05}px "Helvetica Neue", Arial, sans-serif`; g.textAlign = 'left';
+      g.lineWidth = 3; g.strokeStyle = '#fff'; g.strokeText(p.name, X + 8, Y); g.fillStyle = '#222'; g.fillText(p.name, X + 8, Y);
+    }
+  }
+}
+function drawArrow(g, X, Y, ang, s) {
+  g.save(); g.translate(X, Y); g.rotate(ang);
+  g.beginPath(); g.moveTo(0, -s); g.lineTo(s * 0.7, s * 0.8); g.lineTo(0, s * 0.4); g.lineTo(-s * 0.7, s * 0.8); g.closePath();
+  g.fillStyle = '#e8402f'; g.fill(); g.lineWidth = 2; g.strokeStyle = '#fff'; g.stroke(); g.restore();
+}
+const mini = $('mini'), mg = mini.getContext('2d');
+function drawMini() {
+  if (!mapImg) return;
+  const W = mini.width, H = mini.height, k = 1.6 / MS;          // ~1.6 screen px per metre
+  mg.save(); mg.clearRect(0, 0, W, H);
+  mg.beginPath(); mg.arc(W / 2, H / 2, W / 2 - 2, 0, Math.PI * 2); mg.clip();
+  mg.fillStyle = '#e9e5da'; mg.fillRect(0, 0, W, H);
+  mg.translate(W / 2, H / 2); mg.rotate(state.heading); mg.scale(k, k);
+  mg.drawImage(mapImg, -(state.x - IN.minX) * MS, -(state.z - IN.minZ) * MS);
+  mg.restore();
+  drawArrow(mg, W / 2, H / 2, 0, 9);
+  mg.beginPath(); mg.arc(W / 2, H / 2, W / 2 - 2, 0, Math.PI * 2); mg.lineWidth = 3; mg.strokeStyle = '#1b1d20cc'; mg.stroke();
+  const nx = -Math.sin(-state.heading), ny = -Math.cos(-state.heading), r = W / 2 - 12; // north marker
+  mg.font = '700 13px system-ui'; mg.textAlign = 'center'; mg.textBaseline = 'middle';
+  mg.fillStyle = '#1b1d20'; mg.beginPath(); mg.arc(W / 2 + nx * r, H / 2 + ny * r, 9, 0, 7); mg.fill();
+  mg.fillStyle = '#fff'; mg.fillText('N', W / 2 + nx * r, H / 2 + ny * r + 1);
+}
+const big = $('bigmap'), bc = $('bigcanvas'), bg = bc.getContext('2d');
+function drawBig() {
+  const dpr = Math.min(devicePixelRatio, 2), W = bc.clientWidth, H = bc.clientHeight;
+  if (bc.width !== W * dpr || bc.height !== H * dpr) { bc.width = W * dpr; bc.height = H * dpr; }
+  bg.setTransform(dpr, 0, 0, dpr, 0, 0);
+  bg.fillStyle = '#d9d4c7'; bg.fillRect(0, 0, W, H);
+  const s = view.zoom / MS, ox = W / 2 - (view.x - IN.minX) * view.zoom, oy = H / 2 - (view.z - IN.minZ) * view.zoom;
+  bg.save(); bg.translate(ox, oy); bg.scale(s, s); bg.drawImage(mapImg, 0, 0); bg.restore();
+  drawArrow(bg, ox + (state.x - IN.minX) * view.zoom, oy + (state.z - IN.minZ) * view.zoom, -state.heading, 12);
+}
+function toggleMap(open = !mapOpen) {
+  if (!mapImg) return;
+  mapOpen = open; big.style.display = open ? 'block' : 'none';
+  if (open) { view.x = state.x; view.z = state.z; view.zoom = Math.min(innerWidth, innerHeight) / 500; for (const k in keys) keys[k] = false; drawBig(); }
+}
+addEventListener('keydown', e => { if (e.code === 'KeyM') toggleMap(); if (e.code === 'Escape' && mapOpen) toggleMap(false); });
+$('mapbtn').addEventListener('click', () => toggleMap());
+$('mapclose').addEventListener('click', () => toggleMap(false));
+{ // drag to pan, wheel / pinch to zoom
+  const pts = new Map(); let pinch = 0;
+  const clampZoom = z => Math.max(0.2, Math.min(8, z));
+  bc.addEventListener('pointerdown', e => { bc.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); });
+  bc.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return;
+    const [px, py] = pts.get(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 1) { view.x -= (e.clientX - px) / view.zoom; view.z -= (e.clientY - py) / view.zoom; }
+    else if (pts.size === 2) {
+      const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch) view.zoom = clampZoom(view.zoom * d / pinch); pinch = d;
+    }
+    drawBig();
+  });
+  const up = e => { pts.delete(e.pointerId); pinch = 0; };
+  bc.addEventListener('pointerup', up); bc.addEventListener('pointercancel', up);
+  bc.addEventListener('wheel', e => { e.preventDefault(); view.zoom = clampZoom(view.zoom * Math.exp(-e.deltaY * 0.0015)); drawBig(); }, { passive: false });
+}
 
 // ================= Go =================
 try {
@@ -780,11 +912,12 @@ try {
   const roads = ways.filter(w => w.tags.highway);
   indexRoads(roads);
   const recs = prepBuildings(ways.filter(w => w.tags.building));
-  assignPOIs(recs, els);
+  const pois = assignPOIs(recs, els);
   emitBuildings(recs);
   decorateShops(recs);
   decorateStreets(roads);
   makeTrees(els);
+  buildMap(ways, pois);
   if (spawn) Object.assign(state, spawn);
   state.y = heightAt(state.x, state.z);
   camPos.set(state.x + Math.sin(state.heading) * 11, state.y + 6, state.z + Math.cos(state.heading) * 11);
