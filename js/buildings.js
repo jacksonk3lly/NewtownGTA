@@ -102,7 +102,7 @@ export function brandStyle(name, t) {
   if (/new world/i.test(name)) return { wall: '#f2ede5', sign: '#d52b1e', text: '#ffffff' };
   if (/mcdonald/i.test(name)) return { sign: '#d52b1e', text: '#ffc72c' };
   if (/mexic|taco|burrito/i.test(name) || /mexican/.test(t.cuisine || '')) return { wall: '#f3c13a', sign: '#2f7d4a', text: '#fff4cc' };
-  if (/new day/i.test(name)) return { sign: '#1f1f1f', text: '#f5efe2' };
+  if (/new ?day/i.test(name)) return { sign: '#1f1f1f', text: '#f5efe2' };
   return null;
 }
 export const SIGN_BG = ['#1d3557', '#2a2a2a', '#7a1f1f', '#2f5d50', '#f4f1ea', '#5a3d7a', '#8a5a12', '#0f5c6e'];
