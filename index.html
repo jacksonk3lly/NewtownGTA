@@ -54,7 +54,7 @@ const OUT = { minX: IN.minX - MARGIN, maxX: IN.maxX + MARGIN, minZ: IN.minZ - MA
 async function loadOSM() {
   const b = `${bS},${bW},${bN},${bE}`;
   const q = `[out:json][timeout:90];(way["building"](${b});way["highway"](${b});way["landuse"](${b});` +
-    `way["leisure"](${b});way["natural"](${b});way["amenity"="parking"](${b});node["natural"="tree"](${b}););out geom;`;
+    `way["leisure"](${b});way["natural"](${b});way["amenity"="parking"](${b});node["natural"="tree"](${b});node["shop"](${b});node["amenity"]["name"](${b});node["craft"]["name"](${b}););out geom;`;
   for (const url of OVERPASS) {
     try {
       const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q) });
@@ -290,46 +290,285 @@ function hipRoof(bk, o, y, col) {
   tri(bk, p1, p2, r2, L(a, b), L(-a, b), L(-ra, 0), col); tri(bk, p1, r2, r1, L(a, b), L(-ra, 0), L(ra, 0), col);
   tri(bk, p3, p4, r1, L(-a, -b), L(a, -b), L(ra, 0), col); tri(bk, p3, r1, r2, L(-a, -b), L(ra, 0), L(-ra, 0), col);
   tri(bk, p4, p1, r1, E(a, -b), E(a, b), E(ra, 0), col); tri(bk, p2, p3, r2, E(-a, b), E(-a, -b), E(-ra, 0), col);
+  return y + r;
 }
-function makeBuildings(ways) {
-  let count = 0;
+const hash = (id, salt) => ((id % 1000003) * 9301 + salt * 49297) % 233280;
+function gableRoof(o, y, ground, rc, wc) {
+  const a = o.a + 0.35, b = o.b + 0.4, r = b * 0.62, slope = Math.hypot(b, r);
+  const P = (s, t, h) => [o.cx + o.U[0] * s + o.V[0] * t, h, o.cz + o.U[1] * s + o.V[1] * t];
+  const e1 = P(a, b, y - 0.1), e2 = P(-a, b, y - 0.1), e3 = P(-a, -b, y - 0.1), e4 = P(a, -b, y - 0.1), r1 = P(a, 0, y + r), r2 = P(-a, 0, y + r);
+  const L = (s, t) => [s, (b - Math.abs(t)) / b * slope];
+  tri(buckets.iron, e1, e2, r2, L(a, b), L(-a, b), L(-a, 0), rc); tri(buckets.iron, e1, r2, r1, L(a, b), L(-a, 0), L(a, 0), rc);
+  tri(buckets.iron, e3, e4, r1, L(-a, -b), L(a, -b), L(a, 0), rc); tri(buckets.iron, e3, r1, r2, L(-a, -b), L(a, 0), L(-a, 0), rc);
+  for (const s of [o.a, -o.a]) {                              // weatherboard gable ends
+    const g1 = P(s, o.b, y), g2 = P(s, -o.b, y), gt = P(s, 0, y + r - 0.05);
+    tri(buckets.house, g1, g2, gt, [o.b / 3, (y - ground) / 3], [-o.b / 3, (y - ground) / 3], [0, (y + r - ground) / 3], wc);
+  }
+  return y + r;
+}
+const chimneys = [];
+function addChimney(o, top, ridge, id) {
+  const s = (hash(id, 9) % 2 ? 1 : -1) * o.a * 0.4, t = ((hash(id, 10) % 3) - 1) * o.b * 0.25;
+  chimneys.push([o.cx + o.U[0] * s + o.V[0] * t, o.cz + o.U[1] * s + o.V[1] * t, top, ridge + 0.8 - top, Math.atan2(-o.U[1], o.U[0])]);
+}
+
+// ---- Real shops: names, brands ----
+const SKIP_AMENITY = new Set(['bench', 'parking', 'bicycle_parking', 'motorcycle_parking', 'waste_basket', 'post_box', 'toilets',
+  'drinking_water', 'recycling', 'vending_machine', 'telephone', 'parking_entrance', 'shelter', 'clock', 'charging_station',
+  'atm', 'grit_bin', 'bbq', 'waste_disposal', 'loading_dock', 'fountain', 'car_sharing', 'parking_space', 'bus_station']);
+// Colours are a best guess at each place's look — tweak freely. No logos, just names.
+function brandStyle(name, t) {
+  if (/countdown|woolworths/i.test(name)) return { wall: '#eef1ec', sign: '#178841', text: '#ffffff' };
+  if (/new world/i.test(name)) return { wall: '#f2ede5', sign: '#d52b1e', text: '#ffffff' };
+  if (/mcdonald/i.test(name)) return { sign: '#d52b1e', text: '#ffc72c' };
+  if (/mexic|taco|burrito/i.test(name) || /mexican/.test(t.cuisine || '')) return { wall: '#f3c13a', sign: '#2f7d4a', text: '#fff4cc' };
+  if (/new day/i.test(name)) return { sign: '#1f1f1f', text: '#f5efe2' };
+  return null;
+}
+const SIGN_BG = ['#1d3557', '#2a2a2a', '#7a1f1f', '#2f5d50', '#f4f1ea', '#5a3d7a', '#8a5a12', '#0f5c6e'];
+
+function prepBuildings(ways) {
+  const recs = [];
   for (const w of ways) {
     if (!isClosed(w) || w.tags.building === 'no') continue;
     const pts = ring(w), area = polyArea(pts);
     if (area < 4) continue;
-    const hs = pts.map(([x, z]) => heightAt(x, z)), gMin = Math.min(...hs), gMax = Math.max(...hs), base = gMin - 0.6;
-    const t = w.tags, lv = parseFloat(t['building:levels']) || 0, ht = parseFloat(t.height) || 0, kind = classify(t, area);
-    if (kind === 'house') {
-      const top = gMax + (lv ? lv * 2.8 : 3.1);
-      walls(buckets.house, pts, base, gMax, top, 3, 3, pick(HOUSE_WALL, w.id, 1));
-      const o = obb(pts);
-      if (o) hipRoof(buckets.iron, o, top, pick(ROOFS, w.id, 2)); else flatRoof(buckets.iron, pts, top, pick(ROOFS, w.id, 2));
-    } else if (kind === 'shed') {
-      const top = gMax + 2.4;
-      walls(buckets.house, pts, base, gMax, top, 3, 3, pick(BIG_WALL, w.id, 3));
-      flatRoof(buckets.iron, pts, top, pick(ROOFS, w.id, 2));
-    } else {
-      const h = ht || (lv ? lv * 3.3 + 0.5 : kind === 'shop' ? 6.5 : 8), top = gMax + h;
-      if (kind === 'shop' || h <= 9) walls(buckets.shop, pts, base, gMax, top, 5, 6, pick(SHOP_WALL, w.id, 4));
-      else walls(buckets.big, pts, base, gMax, top, 4, 3.2, pick(BIG_WALL, w.id, 5));
-      flatRoof(buckets.flat, pts, top, pick(BIG_WALL, w.id, 6));
+    const hs = pts.map(([x, z]) => heightAt(x, z)), xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
+    const rec = { id: w.id, tags: w.tags, pts, area, gMin: Math.min(...hs), gMax: Math.max(...hs),
+      cx: xs.reduce((a, b) => a + b) / xs.length, cz: zs.reduce((a, b) => a + b) / zs.length, kind: classify(w.tags, area), pois: [] };
+    recs.push(rec);
+    addToGrid(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), { type: 'b', pts, rec });
+  }
+  return recs;
+}
+function assignPOIs(recs, els) {
+  const pois = [];
+  for (const e of els) {
+    const t = e.tags;
+    if (e.type === 'node' && t?.name && (t.shop || t.craft || (t.amenity && !SKIP_AMENITY.has(t.amenity)))) {
+      const [x, z] = toXZ(e.lat, e.lon); pois.push({ x, z, name: t.name, tags: t });
     }
-    const xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
-    addToGrid(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), { type: 'b', pts });
-    count++;
+  }
+  for (const r of recs) if (r.tags.name && (r.tags.shop || r.tags.amenity)) pois.push({ x: r.cx, z: r.cz, name: r.tags.name, tags: r.tags, rec: r });
+  for (const p of pois) {
+    if (!p.rec) {
+      for (const it of nearby(p.x, p.z)) if (it.type === 'b' && it.rec && pointInPoly(p.x, p.z, it.pts)) { p.rec = it.rec; break; }
+      if (!p.rec) {
+        let bd = 18;
+        for (const it of nearby(p.x, p.z)) if (it.type === 'b' && it.rec) { const d = Math.hypot(it.rec.cx - p.x, it.rec.cz - p.z); if (d < bd) { bd = d; p.rec = it.rec; } }
+      }
+    }
+    if (!p.rec) continue;
+    p.rec.pois.push(p);
+    if (p.rec.kind === 'house' || p.rec.kind === 'shed') p.rec.kind = 'shop';
+    p.brand = brandStyle(p.name, p.tags);
+    if (p.brand?.wall) p.rec.wallColor = p.brand.wall;
+  }
+  return pois.filter(p => p.rec).length;
+}
+function emitBuildings(recs) {
+  for (const r of recs) {
+    const { pts, gMax, id, tags: t } = r, base = r.gMin - 0.6;
+    const lv = parseFloat(t['building:levels']) || 0, ht = parseFloat(t.height) || 0;
+    const own = r.wallColor ? new THREE.Color(r.wallColor) : null;
+    if (r.kind === 'house') {
+      const top = gMax + (lv ? lv * 2.8 : 3.1), wc = own || pick(HOUSE_WALL, id, 1), rc = pick(ROOFS, id, 2);
+      walls(buckets.house, pts, base, gMax, top, 3, 3, wc);
+      const o = obb(pts);
+      if (!o) flatRoof(buckets.iron, pts, top, rc);
+      else {
+        const ridge = hash(id, 7) % 100 < 45 ? gableRoof(o, top, gMax, rc, wc) : hipRoof(buckets.iron, o, top, rc);
+        if (hash(id, 8) % 100 < 60) addChimney(o, top, ridge, id);
+      }
+      r.top = top;
+    } else if (r.kind === 'shed') {
+      const top = gMax + 2.4;
+      walls(buckets.house, pts, base, gMax, top, 3, 3, own || pick(BIG_WALL, id, 3));
+      flatRoof(buckets.iron, pts, top, pick(ROOFS, id, 2));
+      r.top = top;
+    } else {
+      const h = ht || (lv ? lv * 3.3 + 0.5 : r.kind === 'shop' ? 6.5 : 8), top = gMax + h;
+      if (r.kind === 'shop' || h <= 9) walls(buckets.shop, pts, base, gMax, top, 5, 6, own || pick(SHOP_WALL, id, 4));
+      else walls(buckets.big, pts, base, gMax, top, 4, 3.2, own || pick(BIG_WALL, id, 5));
+      flatRoof(buckets.flat, pts, top, pick(BIG_WALL, id, 6));
+      r.top = top;
+    }
   }
   for (const k in buckets) {
     const b = buckets[k]; if (!b.p.length) continue;
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
-    g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
-    g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
-    const m = new THREE.Mesh(g, MATS[k]); m.castShadow = m.receiveShadow = true; scene.add(m);
+    const m = new THREE.Mesh(bucketGeo(b), MATS[k]); m.castShadow = m.receiveShadow = true; scene.add(m);
+  }
+  if (chimneys.length) {
+    const cm = new THREE.InstancedMesh(new THREE.BoxGeometry(0.55, 1, 0.7).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0x8a4a3a }), chimneys.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    chimneys.forEach(([x, z, y, h, rot], i) => cm.setMatrixAt(i, m.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, rot), new THREE.Vector3(1, h, 1))));
+    cm.castShadow = true; scene.add(cm);
+  }
+}
+function bucketGeo(b) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
+  return g;
+}
+
+// ---- Verandahs + shop signs (Riddiford St style) ----
+const verB = { p: [], n: [], u: [], c: [] }, signB = { p: [], n: [], u: [], c: [] }, posts = [];
+const ATLAS_W = isTouch ? 1024 : 2048, ATLAS_H = ATLAS_W * 2, SLOT_W = ATLAS_W / 4, SLOT_H = SLOT_W * 0.15625;
+const SLOTS = 4 * Math.floor(ATLAS_H / SLOT_H), signJobs = [];
+const VER_COLS = ['#2f3236', '#e8e4da', '#3e4a3f', '#5a2f2a', '#26384a'];
+const WHITE = new THREE.Color(1, 1, 1);
+function quad(b, A, B, C, D, col, uv = [[0, 0], [1, 0], [1, 1], [0, 1]]) { tri(b, A, B, C, uv[0], uv[1], uv[2], col); tri(b, A, C, D, uv[0], uv[2], uv[3], col); }
+function verandah(e, r) {
+  const D = 2.6, ground = heightAt(e.mx + e.nx * 1.3, e.mz + e.nz * 1.3);
+  const y0 = Math.max(ground + 3.0, r.gMin + 2.9), y1 = y0 + 0.6;
+  e.vy = y0; e.depth = D;
+  const off = (p, k) => [p[0] + e.nx * k, p[1] + e.nz * k], a1 = off(e.a, D), b1 = off(e.b, D);
+  const col = new THREE.Color(VER_COLS[hash(r.id, 11) % VER_COLS.length]), under = new THREE.Color('#d9d6ce');
+  const V = (p, y) => [p[0], y, p[1]];
+  quad(verB, V(e.a, y1), V(e.b, y1), V(b1, y1), V(a1, y1), col);                 // top
+  quad(verB, V(e.a, y0), V(a1, y0), V(b1, y0), V(e.b, y0), under);               // underside
+  quad(verB, V(a1, y0), V(b1, y0), V(b1, y1), V(a1, y1), col);                   // fascia
+  quad(verB, V(e.a, y0), V(a1, y0), V(a1, y1), V(e.a, y1), col);                 // ends
+  quad(verB, V(e.b, y0), V(e.b, y1), V(b1, y1), V(b1, y0), col);
+  if (hash(r.id, 12) % 2) {                                                     // posts at the kerb
+    const n = Math.max(1, Math.round(e.L / 3.5));
+    for (let i = 0; i <= n; i++) {
+      const s = 0.25 + (e.L - 0.5) * i / n, x = a1[0] + (e.b[0] - e.a[0]) / e.L * s - e.nx * 0.15, z = a1[1] + (e.b[1] - e.a[1]) / e.L * s - e.nz * 0.15;
+      posts.push([x, z, heightAt(x, z), y0]);
+    }
+  }
+}
+function sign(p, e, r) {
+  if (signJobs.length >= SLOTS) return;
+  const dx = (e.b[0] - e.a[0]) / e.L, dz = (e.b[1] - e.a[1]) / e.L;
+  const proj = Math.max(0, Math.min(e.L, (p.x - e.a[0]) * dx + (p.z - e.a[1]) * dz));
+  const onVer = e.vy !== undefined;
+  const H = onVer ? 0.6 : 1.3, W = Math.min(e.L - 0.4, (onVer ? 3 : 5) + p.name.length * (onVer ? 0.32 : 0.6), onVer ? 9 : 16);
+  if (W < 1.5) return;
+  const s = Math.max(W / 2 + 0.2, Math.min(e.L - W / 2 - 0.2, proj)), out = onVer ? e.depth + 0.03 : 0.08;
+  const cx = e.a[0] + dx * s + e.nx * out, cz = e.a[1] + dz * s + e.nz * out;
+  const y0 = onVer ? e.vy : r.top - 1.6, y1 = y0 + H;
+  const rx = e.nz, rz = -e.nx;                                                 // viewer's right
+  const L = [cx - rx * W / 2, cz - rz * W / 2], R = [cx + rx * W / 2, cz + rz * W / 2];
+  const k = signJobs.length, col = k % 4, row = Math.floor(k / 4);
+  const u0 = col / 4 + 0.002, u1 = (col + 1) / 4 - 0.002, v1 = 1 - (row * SLOT_H + 1) / ATLAS_H, v0 = 1 - ((row + 1) * SLOT_H - 1) / ATLAS_H;
+  quad(signB, [L[0], y0, L[1]], [R[0], y0, R[1]], [R[0], y1, R[1]], [L[0], y1, L[1]], WHITE, [[u0, v0], [u1, v0], [u1, v1], [u0, v1]]);
+  const bg = p.brand?.sign ?? SIGN_BG[hash(r.id + p.name.length, 13) % SIGN_BG.length];
+  signJobs.push({ text: p.name, bg, fg: p.brand?.text ?? (bg === '#f4f1ea' ? '#222' : '#fff'), stretch: (W / H) / (SLOT_W / SLOT_H) });
+}
+function decorateShops(recs) {
+  let count = 0;
+  for (const r of recs) {
+    const shopish = r.kind === 'shop' || (r.kind === 'big' && r.top - r.gMax <= 9.5);
+    if (!shopish && !r.pois.length) continue;
+    const edges = [], n = r.pts.length;
+    for (let i = 0; i < n; i++) {
+      const a = r.pts[i], b = r.pts[(i + 1) % n], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (L < 2.5) continue;
+      const mx = (a[0] + b[0]) / 2, mz = (a[1] + b[1]) / 2;
+      let nx = (b[1] - a[1]) / L, nz = -(b[0] - a[0]) / L;
+      if ((mx - r.cx) * nx + (mz - r.cz) * nz < 0) { nx = -nx; nz = -nz; }
+      edges.push({ a, b, L, mx, mz, nx, nz, ri: roadInfo(mx, mz) });
+    }
+    if (!edges.length) continue;
+    const front = shopish ? edges.filter(e => e.ri.w >= 8 && e.ri.d < e.ri.w / 2 + 7) : [];
+    for (const e of front) verandah(e, r);
+    for (const p of r.pois) {
+      const cands = front.length ? front : edges;
+      let best = null, bd = Infinity;
+      for (const c of cands) {
+        const dx = (c.b[0] - c.a[0]) / c.L, dz = (c.b[1] - c.a[1]) / c.L;
+        const t = Math.max(0, Math.min(c.L, (p.x - c.a[0]) * dx + (p.z - c.a[1]) * dz));
+        const d = Math.hypot(p.x - (c.a[0] + dx * t), p.z - (c.a[1] + dz * t)) * 0.4 + Math.min(c.ri.d, 60);
+        if (d < bd) { bd = d; best = c; }
+      }
+      if (best) { sign(p, best, r); count++; }
+    }
+  }
+  if (verB.p.length) { const m = new THREE.Mesh(bucketGeo(verB), new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide })); m.castShadow = m.receiveShadow = true; scene.add(m); }
+  if (posts.length) {
+    const pm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.06, 0.06, 1, 6).translate(0, 0.5, 0), new THREE.MeshLambertMaterial({ color: 0xe8e4da }), posts.length);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion();
+    posts.forEach(([x, z, g, top], i) => pm.setMatrixAt(i, m.compose(new THREE.Vector3(x, g, z), q, new THREE.Vector3(1, top - g, 1))));
+    pm.castShadow = true; scene.add(pm);
+  }
+  if (signJobs.length) {
+    const atlas = canvasTex(ATLAS_W, ATLAS_H, g => {
+      signJobs.forEach((j, k) => {
+        const x = (k % 4) * SLOT_W, y = Math.floor(k / 4) * SLOT_H;
+        g.fillStyle = j.bg; g.fillRect(x, y, SLOT_W, SLOT_H);
+        g.fillStyle = j.fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+        let fs = SLOT_H * 0.62;
+        g.font = `700 ${fs}px "Helvetica Neue", Arial, sans-serif`;
+        const wNeed = g.measureText(j.text).width / j.stretch;
+        if (wNeed > SLOT_W * 0.9) { fs *= SLOT_W * 0.9 / wNeed; g.font = `700 ${fs}px "Helvetica Neue", Arial, sans-serif`; }
+        g.save(); g.translate(x + SLOT_W / 2, y + SLOT_H / 2); g.scale(1 / j.stretch, 1); g.fillText(j.text, 0, 0); g.restore();
+      });
+    });
+    atlas.wrapS = atlas.wrapT = THREE.ClampToEdgeWrapping;
+    const m = new THREE.Mesh(bucketGeo(signB), new THREE.MeshLambertMaterial({ map: atlas, emissiveMap: atlas, emissive: 0x444444, side: THREE.DoubleSide }));
+    scene.add(m);
   }
   return count;
 }
 
+// ---- Streetlights + parked cars ----
+const CAR_PAINT = ['#c8302a', '#e9e9e6', '#1d1f22', '#8c9196', '#2a4f7a', '#5d6b4c', '#a8a39a', '#6b2430', '#d9c27a', '#3b6e8f'].map(c => new THREE.Color(c));
+function decorateStreets(roads) {
+  const lights = [], parked = [], MAXP = isTouch ? 1200 : 3500;
+  for (const w of roads) {
+    const t = w.tags.highway; if (FOOT.has(t) || t === 'service') continue;
+    const W = ROAD_W[t] ?? 5; if (W < 5) continue;
+    const pts = w.geometry.map(p => toXZ(p.lat, p.lon));
+    let acc = w.id % 30;
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, az] = pts[i - 1], [bx, bz] = pts[i], L = Math.hypot(bx - ax, bz - az);
+      if (L < 1) continue;
+      const dx = (bx - ax) / L, dz = (bz - az) / L, nx = dz, nz = -dx;
+      for (let s = 32 - acc % 32; s < L; s += 32) {
+        const side = Math.floor((acc + s) / 32) % 2 ? 1 : -1, off = W / 2 + 0.6;
+        lights.push([ax + dx * s + nx * off * side, az + dz * s + nz * off * side, -nx * side, -nz * side]);
+      }
+      acc += L;
+      if (L > 20 && W >= 6 && W <= 10) for (let s = 8; s < L - 8; s += 6.5) for (const side of [1, -1]) {
+        if (Math.random() > 0.33 || parked.length >= MAXP) continue;
+        const off = W / 2 - 1.1, x = ax + dx * s + nx * off * side, z = az + dz * s + nz * off * side;
+        if ((spawn && Math.hypot(x - spawn.x, z - spawn.z) < 25) || hitsBuilding(x, z)) continue;
+        parked.push([x, z, Math.atan2(-dx, -dz) + (side > 0 ? 0 : Math.PI)]);
+      }
+    }
+  }
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  if (lights.length) {
+    const pole = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.1, 7, 6).translate(0, 3.5, 0), new THREE.MeshLambertMaterial({ color: 0x8d9296 }), lights.length);
+    const arm = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 0.12, 0.3), new THREE.MeshLambertMaterial({ color: 0x6f7478, emissive: 0x222222 }), lights.length);
+    lights.forEach(([x, z, rx, rz], i) => {
+      const h = heightAt(x, z);
+      pole.setMatrixAt(i, m.compose(new THREE.Vector3(x, h, z), q.identity(), one));
+      arm.setMatrixAt(i, m.compose(new THREE.Vector3(x + rx * 0.85, h + 6.95, z + rz * 0.85), q.setFromAxisAngle(up, Math.atan2(-rz, rx)), one));
+    });
+    for (const im of [pole, arm]) { im.castShadow = true; scene.add(im); }
+  }
+  if (parked.length) {
+    const lam = new THREE.MeshLambertMaterial();
+    const body = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 0.62, 4.2), lam, parked.length);
+    const cab = new THREE.InstancedMesh(new THREE.BoxGeometry(1.58, 0.52, 2.1), new THREE.MeshLambertMaterial({ color: 0x1f2a33 }), parked.length);
+    const tyres = new THREE.InstancedMesh(new THREE.BoxGeometry(1.84, 0.5, 3.0), new THREE.MeshLambertMaterial({ color: 0x151515 }), parked.length);
+    parked.forEach(([x, z, h], i) => {
+      const y = heightAt(x, z), sx = Math.sin(h), sz = Math.cos(h);
+      q.setFromAxisAngle(up, h);
+      body.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + 0.66, z), q, one)); body.setColorAt(i, CAR_PAINT[(i * 7) % CAR_PAINT.length]);
+      cab.setMatrixAt(i, m.compose(new THREE.Vector3(x + sx * 0.2, y + 1.22, z + sz * 0.2), q, one));
+      tyres.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + 0.3, z), q, one));
+      const c = [[-0.95, -2.15], [0.95, -2.15], [0.95, 2.15], [-0.95, 2.15]].map(([u, v]) => [x + Math.cos(h) * u + sx * v, z - Math.sin(h) * u + sz * v]);
+      addToGrid(Math.min(...c.map(p => p[0])), Math.min(...c.map(p => p[1])), Math.max(...c.map(p => p[0])), Math.max(...c.map(p => p[1])), { type: 'b', pts: c, rec: null });
+    });
+    for (const im of [body, cab, tyres]) { im.castShadow = true; im.receiveShadow = true; scene.add(im); }
+  }
+}
 // ================= Ground: roads, footpaths, parks painted onto the terrain =================
 const ROAD_W = { primary: 11, secondary: 10, tertiary: 8.5, residential: 6.5, unclassified: 6, living_street: 5,
   service: 3.5, footway: 1.8, path: 1.6, steps: 1.6, pedestrian: 4, cycleway: 2 };
@@ -392,11 +631,22 @@ function indexRoads(roads) {
     const pts = w.geometry.map(p => toXZ(p.lat, p.lon)), bias = name === 'Riddiford Street' ? 0 : 1e6;
     for (let i = 1; i < pts.length; i++) {
       const [ax, az] = pts[i - 1], [bx, bz] = pts[i];
-      addToGrid(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), { type: 'r', ax, az, bx, bz, name });
+      addToGrid(Math.min(ax, bx), Math.min(az, bz), Math.max(ax, bx), Math.max(az, bz), { type: 'r', ax, az, bx, bz, name, w: ROAD_W[w.tags.highway] ?? 5 });
       const d = Math.hypot((ax + bx) / 2, (az + bz) / 2) + bias;
       if (d < bestD) { bestD = d; spawn = { x: (ax + bx) / 2, z: (az + bz) / 2, heading: Math.atan2(-(bx - ax), -(bz - az)) }; }
     }
   }
+}
+function roadInfo(x, z) {
+  let best = { d: Infinity, w: 0, name: null };
+  for (const it of nearby(x, z)) {
+    if (it.type !== 'r') continue;
+    const dx = it.bx - it.ax, dz = it.bz - it.az;
+    const t = Math.max(0, Math.min(1, ((x - it.ax) * dx + (z - it.az) * dz) / (dx * dx + dz * dz || 1)));
+    const d = Math.hypot(x - (it.ax + t * dx), z - (it.az + t * dz));
+    if (d < best.d) best = { d, w: it.w, name: it.name };
+  }
+  return best;
 }
 function nearestStreet(x, z) {
   let best = null, bd = 14;
@@ -471,7 +721,7 @@ if (isTouch) {
 }
 
 function updateCar(dt) {
-  const MAX = 24, ACC = 13, BRAKE = 26, DRAG = 0.5;
+  const MAX = 42, ACC = 20, BRAKE = 34, DRAG = 0.35;
   const fx = -Math.sin(state.heading), fz = -Math.cos(state.heading);
   const hF = heightAt(state.x + fx * 1.6, state.z + fz * 1.6), hB = heightAt(state.x - fx * 1.6, state.z - fz * 1.6);
   const slope = (hF - hB) / 3.2;
@@ -482,7 +732,7 @@ function updateCar(dt) {
   if (!keys.fwd && !keys.back && Math.abs(state.speed) < 0.4 && Math.abs(slope) < 0.18) state.speed = 0;
   state.speed = Math.max(-MAX * 0.4, Math.min(MAX, state.speed));
   const steer = (keys.left ? 1 : 0) - (keys.right ? 1 : 0);
-  state.heading += steer * dt * 2.1 * Math.min(1, Math.abs(state.speed) / 6) * Math.sign(state.speed);
+  state.heading += steer * dt * 2.1 * Math.min(1, Math.abs(state.speed) / 6) / (1 + Math.abs(state.speed) / 30) * Math.sign(state.speed);
   const nx = state.x + fx * state.speed * dt, nz = state.z + fz * state.speed * dt, dir = Math.sign(state.speed || 1);
   if (hitsBuilding(nx + fx * 2.1 * dir, nz + fz * 2.1 * dir)) state.speed *= -0.3;
   else { state.x = nx; state.z = nz; }
@@ -527,8 +777,13 @@ try {
   const maxTex = Math.min(renderer.capabilities.maxTextureSize, isTouch ? 2048 : 4096);
   terrainMesh(IN, isTouch ? 6 : 4, 0, new THREE.MeshLambertMaterial({ map: groundTexture(ways, maxTex) }));
   terrainMesh(OUT, 20, -0.8, new THREE.MeshLambertMaterial({ color: 0x567a3e }));
-  indexRoads(ways.filter(w => w.tags.highway));
-  makeBuildings(ways.filter(w => w.tags.building));
+  const roads = ways.filter(w => w.tags.highway);
+  indexRoads(roads);
+  const recs = prepBuildings(ways.filter(w => w.tags.building));
+  assignPOIs(recs, els);
+  emitBuildings(recs);
+  decorateShops(recs);
+  decorateStreets(roads);
   makeTrees(els);
   if (spawn) Object.assign(state, spawn);
   state.y = heightAt(state.x, state.z);
