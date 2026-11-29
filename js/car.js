@@ -49,7 +49,7 @@ export function updateCar(dt) {
   else { state.x = nx; state.z = nz; }
   state.x = Math.max(IN.minX, Math.min(IN.maxX, state.x)); state.z = Math.max(IN.minZ, Math.min(IN.maxZ, state.z));
   state.y = (hF + hB) / 2;
-  car.position.set(state.x, state.y, state.z);
+  car.position.set(state.x, state.y + 0.1, state.z);
   car.rotation.set(Math.atan(slope), state.heading, 0);
   return [fx, fz];
 }

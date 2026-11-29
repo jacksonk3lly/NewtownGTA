@@ -48,7 +48,7 @@ export function decorateStreets(roads) {
     const cab = new THREE.InstancedMesh(new THREE.BoxGeometry(1.58, 0.52, 2.1), new THREE.MeshLambertMaterial({ color: 0x1f2a33 }), parked.length);
     const tyres = new THREE.InstancedMesh(new THREE.BoxGeometry(1.84, 0.5, 3.0), new THREE.MeshLambertMaterial({ color: 0x151515 }), parked.length);
     parked.forEach(([x, z, h], i) => {
-      const y = heightAt(x, z), sx = Math.sin(h), sz = Math.cos(h);
+      const y = heightAt(x, z) + 0.1, sx = Math.sin(h), sz = Math.cos(h);
       q.setFromAxisAngle(up, h);
       body.setMatrixAt(i, m.compose(new THREE.Vector3(x, y + 0.66, z), q, one)); body.setColorAt(i, CAR_PAINT[(i * 7) % CAR_PAINT.length]);
       cab.setMatrixAt(i, m.compose(new THREE.Vector3(x + sx * 0.2, y + 1.22, z + sz * 0.2), q, one));
