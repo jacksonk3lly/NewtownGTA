@@ -1,0 +1,1 @@
+{ "name": "newtown-gta", "private": true, "type": "module", "devDependencies": { "playwright-core": "^1.49.0" } }

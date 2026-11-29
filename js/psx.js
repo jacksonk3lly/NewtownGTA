@@ -16,7 +16,7 @@ const touch = (() => { try { return matchMedia('(pointer:coarse)').matches; } ca
 export const LEVELS = [240, 320, 360, 480];
 const savedLevel = +store.get('psxLevel');
 export const psxPrefs = {
-  on: store.get('psx2') !== '0',                                   // default ON
+  on: (new URLSearchParams(location.search).get('psx') ?? store.get('psx2')) !== '0',   // ?psx=0|1 overrides the saved choice (screenshots)                                   // default ON
   level: LEVELS.includes(savedLevel) ? LEVELS.indexOf(savedLevel) : (touch ? 1 : 2),
 };
 

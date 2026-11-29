@@ -1,0 +1,4 @@
+node_modules/
+shots/
+refs/*/*.jpg
+refs/*/*.png

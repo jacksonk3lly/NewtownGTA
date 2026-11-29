@@ -22,10 +22,11 @@ import { decorateStreets } from './streets.js';
 import { fillCarparks } from './carparks.js';
 import { heightAt, loadTerrain } from './terrain.js';
 import { makeTrees } from './trees.js';
+import { resolveView, viewParams } from './camview.js';
 
 // ================= Loop =================
 const clock = new THREE.Clock(), camPos = new THREE.Vector3(), tmp = new THREE.Vector3();
-let frame = 0;
+let frame = 0, freeView = null;   // freeView: fixed screenshot camera from ?cam= / ?lm= (js/camview.js)
 const psx = createPSX(renderer, { scene });   // P = toggle PSX look, O = cycle resolution
 $('psxbtn').onclick = () => psx.toggle();
 psx.onChange(p => { $('psxbtn').classList.toggle('on', p.enabled); camera.far = p.enabled ? 700 : 3000; camera.updateProjectionMatrix(); });
@@ -41,6 +42,16 @@ function checkShaders() {
     console.error('PSX shaders failed — falling back to normal rendering');
     if (!tried) location.reload();
   }
+}
+function tickFree() {
+  const v = freeView;
+  camera.position.set(v.x, v.y, v.z); camera.rotation.set(v.pitch, -v.yaw, 0, 'YXZ');
+  updateDetail(v.x, v.z);
+  sun.position.set(v.target[0] + 70, v.y + 130, v.target[1] + 50); sun.target.position.set(v.target[0], v.y - 1.7, v.target[1]);
+  psx.render(scene, camera);
+  if (!shaderChecked && frame > 3) checkShaders();
+  if (frame++ === 6) window.__ready = true;   // a few frames in: shaders compiled, textures uploaded, detail chunks shown
+  requestAnimationFrame(tickFree);
 }
 function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
@@ -99,7 +110,14 @@ try {
   if (!terr) $('credits').textContent += ' · (hills failed to load — flat mode)';
   if (psxPrefs.on) psxify(scene);
   $('status').remove();
-  tick();
+  freeView = resolveView(recs);
+  if (viewParams && !freeView) window.__ready = 'view-not-found';
+  if (freeView) {
+    document.body.classList.add('shot');
+    if (freeView.fov) { camera.fov = freeView.fov; camera.updateProjectionMatrix(); }
+    camera.far = 3000; camera.updateProjectionMatrix();
+    tickFree();
+  } else tick();
 } catch (err) {
   setStatus('Couldn’t load Newtown: ' + err.message + '. Check your connection and refresh.');
 }

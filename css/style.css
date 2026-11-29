@@ -20,3 +20,5 @@
   #psxbtn{position:fixed;right:12px;top:84px;padding:8px 14px;border:0;border-radius:18px;background:#1b1d20cc;color:#fff;font:600 14px system-ui}
   #psxbtn.on{background:#c8302acc}
   @media (pointer:coarse){#psxbtn{top:212px}}
+/* screenshot mode (?cam= / ?lm=): clean frame */
+body.shot #hud, body.shot #ver, body.shot #credits, body.shot #mini, body.shot #mapbtn, body.shot #psxbtn, body.shot #pad { display: none !important; }
