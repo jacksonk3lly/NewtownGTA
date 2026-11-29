@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { buildLandmark } from './landmarks.js';
+import { buildLandmark, landmarkAfter, matchLandmarks } from './landmarks.js';
 import { toXZ } from './config.js';
 import { addToGrid, isClosed, nearby, pointInPoly, polyArea, ring } from './geom.js';
 import { scene } from './render.js';
@@ -157,14 +157,15 @@ const roofFromAerial = hex => { const c = new THREE.Color('#' + hex); c.multiply
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export function emitBuildings(recs) {
+  matchLandmarks(recs);
   for (const r of recs) {
     const { pts, gMax, id, tags: t } = r, base = r.gMin - 0.6;
     const lv = parseFloat(t['building:levels']) || 0, ht = parseFloat(t.height) || 0;
-    const own = r.wallColor ? new THREE.Color(r.wallColor) : null;
     const L = lidarB?.[id], lid = L && L[1] >= 2 ? L : null;       // ignore near-zero readings (demolished / mis-mapped)
     const gMid = (r.gMin + gMax) / 2, roofCol = L?.[2] ? roofFromAerial(L[2]) : null;
     const lmTop = buildLandmark(r, lid ? gMid + lid[1] : null, walls, flatRoof);
     if (lmTop !== null) { r.top = lmTop; continue; }
+    const own = r.wallColor ? new THREE.Color(r.wallColor) : null;
     if (r.kind === 'house') {
       let top = gMax + (lv ? lv * 2.8 : 3.1), rise;
       if (lid) {                                                   // split measured height into walls + roof
@@ -192,6 +193,7 @@ export function emitBuildings(recs) {
       flatRoof(buckets.flat, pts, top, roofCol || pick(BIG_WALL, id, 6));
       r.top = top;
     }
+    landmarkAfter(r);
   }
   for (const k in buckets) {
     const b = buckets[k]; if (!b.p.length) continue;

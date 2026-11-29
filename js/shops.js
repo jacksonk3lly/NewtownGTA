@@ -4,6 +4,7 @@ import { isTouch } from './config.js';
 import { canvasTex, scene } from './render.js';
 import { roadInfo } from './roads.js';
 import { heightAt } from './terrain.js';
+import { flushLandmarkSigns } from './landmarks.js';
 import { tri } from './textures.js';
 
 // ---- Verandahs + shop signs (Riddiford St style) ----
@@ -18,14 +19,14 @@ export function verandah(e, r) {
   const y0 = Math.max(ground + 3.0, r.gMin + 2.9), y1 = y0 + 0.6;
   e.vy = y0; e.depth = D;
   const off = (p, k) => [p[0] + e.nx * k, p[1] + e.nz * k], a1 = off(e.a, D), b1 = off(e.b, D);
-  const col = new THREE.Color(VER_COLS[hash(r.id, 11) % VER_COLS.length]), under = new THREE.Color('#d9d6ce');
+  const col = new THREE.Color(r.verColor ?? VER_COLS[hash(r.id, 11) % VER_COLS.length]), under = new THREE.Color('#d9d6ce');
   const V = (p, y) => [p[0], y, p[1]];
   quad(verB, V(e.a, y1), V(e.b, y1), V(b1, y1), V(a1, y1), col);                 // top
   quad(verB, V(e.a, y0), V(a1, y0), V(b1, y0), V(e.b, y0), under);               // underside
   quad(verB, V(a1, y0), V(b1, y0), V(b1, y1), V(a1, y1), col);                   // fascia
   quad(verB, V(e.a, y0), V(a1, y0), V(a1, y1), V(e.a, y1), col);                 // ends
   quad(verB, V(e.b, y0), V(e.b, y1), V(b1, y1), V(b1, y0), col);
-  if (hash(r.id, 12) % 2) {                                                     // posts at the kerb
+  if (r.verPosts || hash(r.id, 12) % 2) {                                                     // posts at the kerb
     const n = Math.max(1, Math.round(e.L / 3.5));
     for (let i = 0; i <= n; i++) {
       const s = 0.25 + (e.L - 0.5) * i / n, x = a1[0] + (e.b[0] - e.a[0]) / e.L * s - e.nx * 0.15, z = a1[1] + (e.b[1] - e.a[1]) / e.L * s - e.nz * 0.15;
@@ -69,6 +70,7 @@ export function decorateShops(recs) {
     if (!edges.length) continue;
     const front = shopish ? edges.filter(e => e.ri.w >= 10 && e.ri.d < e.ri.w / 2 + 7) : [];
     for (const e of front) verandah(e, r);
+    r.onVerandah?.(front);                                                       // landmark signs on the verandah fascia
     for (const p of r.pois) {
       const cands = front.length ? front : edges;
       let best = null, bd = Infinity;
@@ -105,5 +107,6 @@ export function decorateShops(recs) {
     const m = new THREE.Mesh(bucketGeo(signB), new THREE.MeshLambertMaterial({ map: atlas, emissiveMap: atlas, emissive: 0x444444, side: THREE.DoubleSide }));
     scene.add(m);
   }
+  flushLandmarkSigns();
   return count;
 }
