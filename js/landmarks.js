@@ -371,7 +371,7 @@ function buildLibrary(r) {
   box(B.plain, F, uL, uR, IN - 0.02, IN + 0.14, gF - 0.4, gF, C('#9a9a95'));
   // canopy slab and fascia (brown), soffit lit by downlights
   box(B.plain, F, uL - 0.1, uR + 0.1, IN, 0.12, CAN, CAN + 0.7, brown);
-  fq(B.det, F, uL + 0.3, Math.min(uR - 0.3, apexU - 0.35), CAN + 0.02, CAN + 0.68, 0.14, 'libsign');   // LIBRARY sign on the west end of the fascia
+  fq(B.det, F, uL + 0.3, Math.min(uR - 0.3, apexU - 0.6), CAN + 0.02, CAN + 0.68, 0.14, 'libsign');   // LIBRARY sign on the west end of the fascia
   for (let u = uL + 1.5; u < uR - 0.5; u += 2.6) box(B.plain, F, u - 0.12, u + 0.12, -1.2, -1.0, CAN - 0.02, CAN, C('#f4efd8'));   // downlights
 
   // ---- clerestory gable above the canopy ----
