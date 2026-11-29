@@ -23,9 +23,9 @@ export function decorateStreets(roads) {
         lights.push([ax + dx * s + nx * off * side, az + dz * s + nz * off * side, -nx * side, -nz * side]);
       }
       acc += L;
-      if (L > 20 && W >= 6 && W <= 10) for (let s = 8; s < L - 8; s += 6.5) for (const side of [1, -1]) {
+      if (L > 20 && W >= 7 && W <= 12.5) for (let s = 8; s < L - 8; s += 6.5) for (const side of (W >= 8.5 ? [1, -1] : [1])) {
         if (Math.random() > 0.33 || parked.length >= MAXP) continue;
-        const off = W / 2 - 1.1, x = ax + dx * s + nx * off * side, z = az + dz * s + nz * off * side;
+        const off = W / 2 - 1.05, x = ax + dx * s + nx * off * side, z = az + dz * s + nz * off * side;
         if ((spawn && Math.hypot(x - spawn.x, z - spawn.z) < 25) || hitsBuilding(x, z)) continue;
         parked.push([x, z, Math.atan2(-dx, -dz) + (side > 0 ? 0 : Math.PI)]);
       }

@@ -66,7 +66,7 @@ export function decorateShops(recs) {
       edges.push({ a, b, L, mx, mz, nx, nz, ri: roadInfo(mx, mz) });
     }
     if (!edges.length) continue;
-    const front = shopish ? edges.filter(e => e.ri.w >= 8 && e.ri.d < e.ri.w / 2 + 7) : [];
+    const front = shopish ? edges.filter(e => e.ri.w >= 10 && e.ri.d < e.ri.w / 2 + 7) : [];
     for (const e of front) verandah(e, r);
     for (const p of r.pois) {
       const cands = front.length ? front : edges;

@@ -5,7 +5,7 @@ import { canvasTex, scene } from './render.js';
 import { heightAt } from './terrain.js';
 
 // ================= Ground: roads, footpaths, parks painted onto the terrain =================
-export const ROAD_W = { primary: 11, secondary: 10, tertiary: 8.5, residential: 6.5, unclassified: 6, living_street: 5,
+export const ROAD_W = { primary: 13, secondary: 12, tertiary: 10.5, residential: 8.5, unclassified: 7.5, living_street: 6,
   service: 3.5, footway: 1.8, path: 1.6, steps: 1.6, pedestrian: 4, cycleway: 2 };
 export const FOOT = new Set(['footway', 'path', 'steps', 'pedestrian', 'cycleway', 'track', 'bridleway']);
 export function groundTexture(ways, size) {
@@ -43,7 +43,7 @@ export function groundTexture(ways, size) {
     for (const w of roads) { const t = w.tags.highway; if (FOOT.has(t)) continue; g.strokeStyle = '#8c887f'; g.lineWidth = (wOf(t) + 0.5) * S; path(w.geometry); g.stroke(); }
     for (const w of roads) { const t = w.tags.highway; if (FOOT.has(t)) continue; g.strokeStyle = '#4a4c50'; g.lineWidth = wOf(t) * S; path(w.geometry); g.stroke(); }
     g.setLineDash([3 * S, 5 * S]); g.strokeStyle = '#ebe7da'; g.lineWidth = Math.max(1, 0.15 * S);
-    for (const w of roads) if (wOf(w.tags.highway) >= 8) { path(w.geometry); g.stroke(); }
+    for (const w of roads) if (wOf(w.tags.highway) >= 10) { path(w.geometry); g.stroke(); }
     g.setLineDash([]);
   });
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { VERSION, BUILT } from './version.js';
 import { assignPOIs, emitBuildings, prepBuildings } from './buildings.js';
 import { state, updateCar } from './car.js';
 import { $, IN, OUT, isTouch, setStatus } from './config.js';
@@ -38,6 +39,7 @@ function tick() {
 addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
 
 // ================= Go =================
+$('ver').textContent = `v${VERSION} · ${BUILT}`;
 try {
   setStatus('Loading map and hills…');
   const [els, terr] = await Promise.all([loadOSM(), loadTerrain().then(() => true, e => { console.warn(e); return false; })]);

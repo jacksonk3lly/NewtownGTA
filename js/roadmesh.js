@@ -71,7 +71,7 @@ export function buildRoadMeshes(roads) {
 
   for (const w of drive) {
     const t = w.tags.highway, hw = (ROAD_W[t] ?? 5) / 2, sm = samples(w.geometry.map(p => toXZ(p.lat, p.lon)));
-    const hasPath = t !== 'service' && t !== 'living_street', lined = hw * 2 >= 8;
+    const hasPath = t !== 'service' && t !== 'living_street', lined = hw * 2 >= 10;
     for (let i = 1; i < sm.length; i++) {
       const s0 = sm[i - 1], s1 = sm[i];
       strip(B.asphalt, s0, s1, -hw, hw, LIFT);
