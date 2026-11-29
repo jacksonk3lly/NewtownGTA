@@ -1,6 +1,30 @@
 import { D2R, ORIGIN, OUT, toLatLon } from './config.js';
 
+// heightAt(x, z): LiDAR ground (1 m survey, baked to a 2 m grid) inside the map area, blended into the
+// coarser AWS terrain tiles towards the edges and beyond.
+let aws = () => 0, lidar = null;
 export let heightAt = () => 0;
+function rebuild() {
+  if (!lidar) { heightAt = aws; return; }
+  const { nx, nz, x0, z0, cell, scale, q } = lidar, x1 = x0 + (nx - 1) * cell, z1 = z0 + (nz - 1) * cell;
+  heightAt = (x, z) => {
+    const edge = Math.min(x - x0, x1 - x, z - z0, z1 - z);
+    if (edge <= 0) return aws(x, z);
+    const fx = (x - x0) / cell, fz = (z - z0) / cell, i = Math.min(nx - 2, fx | 0), j = Math.min(nz - 2, fz | 0), u = fx - i, v = fz - j, k = j * nx + i;
+    const l = ((q[k] * (1 - u) + q[k + 1] * u) * (1 - v) + (q[k + nx] * (1 - u) + q[k + nx + 1] * u) * v) * scale;
+    const w = Math.min(1, edge / 80);
+    return w === 1 ? l : l * w + aws(x, z) * (1 - w);
+  };
+}
+export async function loadLidarGround() {
+  try {
+    const [h, b] = await Promise.all([fetch('data/lidar-ground.json'), fetch('data/lidar-ground.bin')]);
+    if (!h.ok || !b.ok) return false;
+    lidar = { ...(await h.json()), q: new Int16Array(await b.arrayBuffer()) };
+    if (lidar.q.length !== lidar.nx * lidar.nz) { lidar = null; return false; }
+    rebuild(); return true;
+  } catch (e) { console.warn('no LiDAR ground', e); return false; }
+}
 export async function loadTerrain() {
   const Z = 15, n = 2 ** Z;
   const tx = lon => (lon + 180) / 360 * n;
@@ -35,9 +59,10 @@ export async function loadTerrain() {
     const [lat, lon] = toLatLon(OUT.minX + i * GS, OUT.minZ + j * GS);
     grid[j * gw + i] = elev(lat, lon) - h0;
   }
-  heightAt = (x, z) => {
+  aws = (x, z) => {
     const fx = Math.max(0, Math.min(gw - 1.001, (x - OUT.minX) / GS)), fz = Math.max(0, Math.min(gd - 1.001, (z - OUT.minZ) / GS));
     const i = Math.floor(fx), j = Math.floor(fz), u = fx - i, v = fz - j, k = j * gw + i;
     return (grid[k] * (1 - u) + grid[k + 1] * u) * (1 - v) + (grid[k + gw] * (1 - u) + grid[k + gw + 1] * u) * v;
   };
+  rebuild();
 }

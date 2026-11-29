@@ -1,5 +1,10 @@
 import * as THREE from 'three';
 import { VERSION, BUILT } from './version.js';
+import { loadLidarBuildings } from './buildings.js';
+import { loadLidarGround } from './terrain.js';
+import { loadLidarTrees } from './trees.js';
+import { loadModels, models } from './models.js';
+import { usePlayerModel } from './car.js';
 import { assignPOIs, emitBuildings, prepBuildings } from './buildings.js';
 import { state, updateCar } from './car.js';
 import { $, IN, OUT, isTouch, setStatus } from './config.js';
@@ -42,7 +47,12 @@ addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; cam
 $('ver').textContent = `v${VERSION} · ${BUILT}`;
 try {
   setStatus('Loading map and hills…');
-  const [els, terr] = await Promise.all([loadOSM(), loadTerrain().then(() => true, e => { console.warn(e); return false; })]);
+  const soft = p => p.catch(e => { console.warn(e); return null; });
+  const [els, terr, , , lidarTrees] = await Promise.all([
+    loadOSM(), loadTerrain().then(() => true, e => { console.warn(e); return false; }),
+    soft(loadLidarGround()), soft(loadLidarBuildings()), soft(loadLidarTrees()), soft(loadModels()),
+  ]);
+  usePlayerModel(models.player);
   setStatus('Building Newtown…');
   await new Promise(r => setTimeout(r, 30));
   const ways = els.filter(e => e.type === 'way' && e.geometry && e.tags);
@@ -57,7 +67,7 @@ try {
   emitBuildings(recs);
   decorateShops(recs);
   decorateStreets(roads);
-  makeTrees(els);
+  makeTrees(els, lidarTrees);
   buildMap(ways, pois);
   if (spawn) Object.assign(state, spawn);
   state.y = heightAt(state.x, state.z);

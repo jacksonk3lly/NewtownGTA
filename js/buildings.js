@@ -61,8 +61,8 @@ export function obb(pts) {
   if (b > a) { [a, b] = [b, a]; [U, V] = [V, U]; }
   return { cx: cu * ux - cv * uz, cz: cu * uz + cv * ux, U, V, a, b };
 }
-export function hipRoof(bk, o, y, col) {
-  const a = o.a + 0.35, b = o.b + 0.35, r = b * 0.55, ra = a - b, slope = Math.hypot(b, r);
+export function hipRoof(bk, o, y, col, rise) {
+  const a = o.a + 0.35, b = o.b + 0.35, r = rise ?? b * 0.55, ra = a - b, slope = Math.hypot(b, r);
   const P = (s, t, h) => [o.cx + o.U[0] * s + o.V[0] * t, h, o.cz + o.U[1] * s + o.V[1] * t];
   const p1 = P(a, b, y), p2 = P(-a, b, y), p3 = P(-a, -b, y), p4 = P(a, -b, y), r1 = P(ra, 0, y + r), r2 = P(-ra, 0, y + r);
   const L = (s, t) => [s, (b - Math.abs(t)) / b * slope];          // long faces
@@ -73,8 +73,8 @@ export function hipRoof(bk, o, y, col) {
   return y + r;
 }
 export const hash = (id, salt) => ((id % 1000003) * 9301 + salt * 49297) % 233280;
-export function gableRoof(o, y, ground, rc, wc) {
-  const a = o.a + 0.35, b = o.b + 0.4, r = b * 0.62, slope = Math.hypot(b, r);
+export function gableRoof(o, y, ground, rc, wc, rise) {
+  const a = o.a + 0.35, b = o.b + 0.4, r = rise ?? b * 0.62, slope = Math.hypot(b, r);
   const P = (s, t, h) => [o.cx + o.U[0] * s + o.V[0] * t, h, o.cz + o.U[1] * s + o.V[1] * t];
   const e1 = P(a, b, y - 0.1), e2 = P(-a, b, y - 0.1), e3 = P(-a, -b, y - 0.1), e4 = P(a, -b, y - 0.1), r1 = P(a, 0, y + r), r2 = P(-a, 0, y + r);
   const L = (s, t) => [s, (b - Math.abs(t)) / b * slope];
@@ -146,31 +146,47 @@ export function assignPOIs(recs, els) {
   }
   return pois.filter(p => p.rec);
 }
+// Real heights + roof colours from the LiDAR/aerial bake: { id: [medianHeight, p95Height, "rrggbb"] }
+let lidarB = null;
+export async function loadLidarBuildings() {
+  try { const r = await fetch('data/lidar-buildings.json'); if (r.ok) lidarB = (await r.json()).b; } catch (e) { console.warn('no LiDAR buildings', e); }
+  return !!lidarB;
+}
+const roofFromAerial = hex => { const c = new THREE.Color('#' + hex); c.multiplyScalar(1.25); c.r = Math.min(1, c.r); c.g = Math.min(1, c.g); c.b = Math.min(1, c.b); return c; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
 export function emitBuildings(recs) {
   for (const r of recs) {
     const { pts, gMax, id, tags: t } = r, base = r.gMin - 0.6;
     const lv = parseFloat(t['building:levels']) || 0, ht = parseFloat(t.height) || 0;
     const own = r.wallColor ? new THREE.Color(r.wallColor) : null;
+    const L = lidarB?.[id], lid = L && L[1] >= 2 ? L : null;       // ignore near-zero readings (demolished / mis-mapped)
+    const gMid = (r.gMin + gMax) / 2, roofCol = L?.[2] ? roofFromAerial(L[2]) : null;
     if (r.kind === 'house') {
-      const top = gMax + (lv ? lv * 2.8 : 3.1), wc = own || pick(HOUSE_WALL, id, 1), rc = pick(ROOFS, id, 2);
+      let top = gMax + (lv ? lv * 2.8 : 3.1), rise;
+      if (lid) {                                                   // split measured height into walls + roof
+        const [M, P] = lid, eave = clamp((M - 0.45 * P) / 0.55, 2.3, P - 0.6);
+        top = Math.max(gMax + 2.2, gMid + eave); rise = clamp(gMid + P - top, 0.6, 6);
+      }
+      const wc = own || pick(HOUSE_WALL, id, 1), rc = roofCol || pick(ROOFS, id, 2);
       walls(buckets.house, pts, base, gMax, top, 3, 3, wc);
       const o = obb(pts);
       if (!o) flatRoof(buckets.iron, pts, top, rc);
       else {
-        const ridge = hash(id, 7) % 100 < 45 ? gableRoof(o, top, gMax, rc, wc) : hipRoof(buckets.iron, o, top, rc);
+        const ridge = hash(id, 7) % 100 < 45 ? gableRoof(o, top, gMax, rc, wc, rise) : hipRoof(buckets.iron, o, top, rc, rise);
         if (hash(id, 8) % 100 < 60) addChimney(o, top, ridge, id);
       }
       r.top = top;
     } else if (r.kind === 'shed') {
-      const top = gMax + 2.4;
+      const top = lid ? Math.max(gMax + 1.8, gMid + clamp(lid[1], 1.8, 5)) : gMax + 2.4;
       walls(buckets.house, pts, base, gMax, top, 3, 3, own || pick(BIG_WALL, id, 3));
-      flatRoof(buckets.iron, pts, top, pick(ROOFS, id, 2));
+      flatRoof(buckets.iron, pts, top, roofCol || pick(ROOFS, id, 2));
       r.top = top;
     } else {
-      const h = ht || (lv ? lv * 3.3 + 0.5 : r.kind === 'shop' ? 6.5 : 8), top = gMax + h;
+      const h = lid ? Math.max(2.5, gMid + lid[1] * 0.97 - gMax) : ht || (lv ? lv * 3.3 + 0.5 : r.kind === 'shop' ? 6.5 : 8), top = gMax + h;
       if (r.kind === 'shop' || h <= 9) walls(buckets.shop, pts, base, gMax, top, 5, 6, own || pick(SHOP_WALL, id, 4));
       else walls(buckets.big, pts, base, gMax, top, 4, 3.2, own || pick(BIG_WALL, id, 5));
-      flatRoof(buckets.flat, pts, top, pick(BIG_WALL, id, 6));
+      flatRoof(buckets.flat, pts, top, roofCol || pick(BIG_WALL, id, 6));
       r.top = top;
     }
   }

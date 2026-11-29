@@ -53,3 +53,11 @@ export function updateCar(dt) {
   car.rotation.set(Math.atan(slope), state.heading, 0);
   return [fx, fz];
 }
+// Swap the box car for a real model once one is loaded
+export function usePlayerModel(f) {
+  if (!f) return;
+  for (const c of [...car.children]) car.remove(c);
+  const mesh = new THREE.Mesh(f.geometry, f.materials);
+  mesh.castShadow = true; mesh.receiveShadow = true;
+  car.add(mesh);
+}

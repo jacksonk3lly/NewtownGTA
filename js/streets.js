@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { models } from './models.js';
 import { isTouch, toXZ } from './config.js';
 import { addToGrid, hitsBuilding } from './geom.js';
 import { scene } from './render.js';
@@ -42,7 +43,17 @@ export function decorateStreets(roads) {
     });
     for (const im of [pole, arm]) { im.castShadow = true; scene.add(im); }
   }
-  if (parked.length) {
+  if (parked.length && models.cars.length) {                     // real (Kenney) car models
+    const V = models.cars, per = V.map(() => []);
+    parked.forEach((p, i) => per[(i * 7 + 3) % V.length].push(p));
+    V.forEach((v, k) => {
+      if (!per[k].length) return;
+      const im = new THREE.InstancedMesh(v.geometry, v.materials, per[k].length);
+      per[k].forEach(([x, z, h], i) => im.setMatrixAt(i, m.compose(new THREE.Vector3(x, heightAt(x, z) + 0.1, z), q.setFromAxisAngle(up, h), one)));
+      im.castShadow = im.receiveShadow = true; scene.add(im);
+    });
+    parked.forEach(([x, z, h]) => addCarBox(x, z, h));
+  } else if (parked.length) {
     const lam = new THREE.MeshLambertMaterial();
     const body = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 0.62, 4.2), lam, parked.length);
     const cab = new THREE.InstancedMesh(new THREE.BoxGeometry(1.58, 0.52, 2.1), new THREE.MeshLambertMaterial({ color: 0x1f2a33 }), parked.length);
@@ -58,4 +69,9 @@ export function decorateStreets(roads) {
     });
     for (const im of [body, cab, tyres]) { im.castShadow = true; im.receiveShadow = true; scene.add(im); }
   }
+}
+function addCarBox(x, z, h) {
+  const sx = Math.sin(h), sz = Math.cos(h);
+  const c = [[-0.95, -2.15], [0.95, -2.15], [0.95, 2.15], [-0.95, 2.15]].map(([u, v]) => [x + Math.cos(h) * u + sx * v, z - Math.sin(h) * u + sz * v]);
+  addToGrid(Math.min(...c.map(p => p[0])), Math.min(...c.map(p => p[1])), Math.max(...c.map(p => p[0])), Math.max(...c.map(p => p[1])), { type: 'b', pts: c, rec: null });
 }

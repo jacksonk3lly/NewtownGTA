@@ -1,13 +1,20 @@
 import * as THREE from 'three';
 import { isTouch, toXZ } from './config.js';
 import { hitsBuilding, isClosed, pointInPoly, polyArea, ring } from './geom.js';
+import { models } from './models.js';
 import { scene } from './render.js';
 import { heightAt } from './terrain.js';
 
 // ================= Trees =================
-export function makeTrees(els) {
-  const spots = [], MAX = isTouch ? 1800 : 6000;
-  for (const e of els) if (e.type === 'node' && e.tags?.natural === 'tree') spots.push(toXZ(e.lat, e.lon));
+// Positions + heights come from the LiDAR (data/lidar-trees.json) when it has been baked;
+// otherwise OSM tree nodes plus random scatter in parks and bush.
+export async function loadLidarTrees() {
+  try { const r = await fetch('data/lidar-trees.json'); return r.ok ? await r.json() : null; } catch { return null; }
+}
+
+function scatter(els) {
+  const spots = [];
+  for (const e of els) if (e.type === 'node' && e.tags?.natural === 'tree') spots.push([...toXZ(e.lat, e.lon), 0, 0]);
   for (const w of els) {
     if (w.type !== 'way' || !w.tags || !isClosed(w)) continue;
     const t = w.tags;
@@ -18,21 +25,47 @@ export function makeTrees(els) {
     const n = Math.min(polyArea(pts) * dens, 2000);
     for (let k = 0, placed = 0; k < n * 4 && placed < n; k++) {
       const x = x0 + Math.random() * (x1 - x0), z = z0 + Math.random() * (z1 - z0);
-      if (pointInPoly(x, z, pts) && !hitsBuilding(x, z)) { spots.push([x, z]); placed++; }
+      if (pointInPoly(x, z, pts) && !hitsBuilding(x, z)) { spots.push([x, z, 0, 0]); placed++; }
     }
   }
   for (let i = spots.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [spots[i], spots[j]] = [spots[j], spots[i]]; }
-  const list = spots.slice(0, MAX), N = list.length; if (!N) return;
-  const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial(), N);
-  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.25, 1, 5), new THREE.MeshLambertMaterial({ color: 0x5a4632 }), N);
+  return spots;
+}
+
+export function makeTrees(els, lidar) {
+  const MAX = isTouch ? 2500 : 9000;
+  const list = (lidar?.length ? lidar.filter(([x, z]) => !hitsBuilding(x, z)) : scatter(els)).slice(0, MAX);
+  // each entry: [x, z, height, crownRadius]; 0 = pick a random size
+  for (const t of list) { if (!t[2]) t[2] = 6 + Math.random() * 6; if (!t[3]) t[3] = t[2] * 0.33; }
+  const N = list.length; if (!N) return 0;
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+
+  if (models.trees.length) {
+    const V = models.trees, per = V.map(() => []);
+    list.forEach((t, i) => per[i % V.length].push(t));
+    V.forEach((v, k) => {
+      if (!per[k].length) return;
+      const s = v.geometry.boundingBox.getSize(new THREE.Vector3()), w = Math.max(s.x, s.z) || 1;
+      const im = new THREE.InstancedMesh(v.geometry, v.materials, per[k].length);
+      per[k].forEach(([x, z, h, r], i) => {
+        const sy = h / s.y, sxz = Math.min(sy * 1.6, Math.max(sy * 0.6, (2 * r) / w));
+        im.setMatrixAt(i, m.compose(new THREE.Vector3(x, heightAt(x, z) - 0.1, z), q.setFromAxisAngle(up, (x * 13.7 + z * 7.1) % 6.28), new THREE.Vector3(sxz, sy, sxz)));
+      });
+      im.castShadow = im.receiveShadow = true; scene.add(im);
+    });
+    return N;
+  }
+  // Fallback: simple low-poly trees
+  const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ flatShading: true }), N);
+  const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.15, 0.25, 1, 6), new THREE.MeshLambertMaterial({ color: 0x5a4632 }), N);
   const GREENS = ['#3d5e2e', '#4f7236', '#5e7f3c', '#36502a', '#6b8a44', '#47663a'].map(c => new THREE.Color(c));
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
-  list.forEach(([x, z], i) => {
-    const h = heightAt(x, z), th = 1.5 + Math.random() * 2.5, cr = 1.8 + Math.random() * 2.4;
-    m.compose(new THREE.Vector3(x, h + th / 2, z), q.identity(), new THREE.Vector3(1, th, 1)); trunks.setMatrixAt(i, m);
-    e.set(0, Math.random() * 6.28, 0); q.setFromEuler(e);
-    m.compose(new THREE.Vector3(x, h + th + cr * 0.6, z), q, new THREE.Vector3(cr, cr * (0.9 + Math.random() * 0.4), cr));
-    crowns.setMatrixAt(i, m); crowns.setColorAt(i, GREENS[i % GREENS.length]);
+  list.forEach(([x, z, h, r], i) => {
+    const g = heightAt(x, z), th = Math.max(1.2, h - r * 1.6), cr = r;
+    trunks.setMatrixAt(i, m.compose(new THREE.Vector3(x, g + th / 2, z), q.identity(), new THREE.Vector3(1, th, 1)));
+    q.setFromAxisAngle(up, (x * 13.7 + z * 7.1) % 6.28);
+    crowns.setMatrixAt(i, m.compose(new THREE.Vector3(x, g + th + cr * 0.8, z), q, new THREE.Vector3(cr, cr * 0.95, cr)));
+    crowns.setColorAt(i, GREENS[i % GREENS.length]);
   });
   for (const t of [crowns, trunks]) { t.castShadow = true; t.receiveShadow = true; scene.add(t); }
+  return N;
 }
