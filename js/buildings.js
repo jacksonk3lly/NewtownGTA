@@ -1,6 +1,9 @@
 import * as THREE from 'three';
+import { buildHouse } from './houses.js';
+import { buildCommercial } from './commercial.js';
 import { buildLandmark, landmarkAfter, matchLandmarks } from './landmarks.js';
 import { toXZ } from './config.js';
+import { roadInfo } from './roads.js';
 import { addToGrid, isClosed, nearby, pointInPoly, polyArea, ring } from './geom.js';
 import { scene } from './render.js';
 import { heightAt } from './terrain.js';
@@ -117,6 +120,14 @@ export function prepBuildings(ways) {
     const hs = pts.map(([x, z]) => heightAt(x, z)), xs = pts.map(p => p[0]), zs = pts.map(p => p[1]);
     const rec = { id: w.id, tags: w.tags, pts, area, gMin: Math.min(...hs), gMax: Math.max(...hs),
       cx: xs.reduce((a, b) => a + b) / xs.length, cz: zs.reduce((a, b) => a + b) / zs.length, kind: classify(w.tags, area), pois: [] };
+    // Fronts a main road (Riddiford St, Adelaide Rd, Constable St…) with little or no setback?
+    for (let i = 0; i < pts.length && !rec.mainStreet; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 3) continue;
+      const ri = roadInfo((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      if (ri.w >= 10 && ri.d < ri.w / 2 + 4.5) rec.mainStreet = true;
+    }
+    if (rec.kind === 'house' && rec.mainStreet && area > 45) rec.kind = 'shop';   // houses right on the main street are shops
     recs.push(rec);
     addToGrid(Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), { type: 'b', pts, rec });
   }
@@ -166,6 +177,10 @@ export function emitBuildings(recs) {
     const lmTop = buildLandmark(r, lid ? gMid + lid[1] : null, walls, flatRoof);
     if (lmTop !== null) { r.top = lmTop; continue; }
     const own = r.wallColor ? new THREE.Color(r.wallColor) : null;
+    // Detailed builders (houses.js / commercial.js) get first go; they return the wall-top height or null.
+    const ctx = { base, gMin: r.gMin, gMax, gMid, lid, lv, ht, own, roofCol, area: r.area };
+    const built = r.kind === 'house' ? buildHouse(r, ctx) : r.kind === 'shed' ? null : buildCommercial(r, ctx);
+    if (built != null) { r.top = built; landmarkAfter(r); continue; }
     if (r.kind === 'house') {
       let top = gMax + (lv ? lv * 2.8 : 3.1), rise;
       if (lid) {                                                   // split measured height into walls + roof

@@ -17,3 +17,6 @@
   #bigmap header{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;padding:10px 14px;background:#1b1d20dd;color:#fff;font:14px system-ui}
   #mapclose{border:0;border-radius:16px;padding:8px 14px;background:#fff;color:#111;font:600 14px system-ui}
   #ver{position:fixed;bottom:6px;left:50%;transform:translateX(-50%);font:600 12px system-ui;padding:2px 8px;border-radius:8px;background:#0006;pointer-events:none;z-index:6}
+  #psxbtn{position:fixed;right:12px;top:84px;padding:8px 14px;border:0;border-radius:18px;background:#1b1d20cc;color:#fff;font:600 14px system-ui}
+  #psxbtn.on{background:#c8302acc}
+  @media (pointer:coarse){#psxbtn{top:212px}}

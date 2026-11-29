@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { isTouch, toXZ } from './config.js';
 import { canvasTex, scene } from './render.js';
 import { heightAt } from './terrain.js';
-import { tri } from './textures.js';
+import { pxTex, tri } from './textures.js';
 import { bucketGeo } from './buildings.js';
 import { FOOT, ROAD_W } from './roads.js';
 
@@ -11,23 +11,69 @@ import { FOOT, ROAD_W } from './roads.js';
 const LIFT = 0.1, KERB = 0.14, FOOTPATH = 2.6, STEP = isTouch ? 4 : 3;
 const DASH_ON = 3, DASH_CYCLE = 8;
 
-const texAsphalt = canvasTex(256, 256, (g, w, h) => {
-  g.fillStyle = '#56585c'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 9000; i++) {
-    const c = 70 + Math.random() * 40 | 0;
-    g.fillStyle = `rgba(${c},${c},${c + 3},${0.35 + Math.random() * 0.4})`; g.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5);
+// Road surfaces are 512 px tiles stretched over more ground than the 3 m world UVs (texture.repeat), so the
+// cracks, patches and stains don't visibly repeat: asphalt 512 px = 8 m, footpath 512 px = 6 m (1.5 m slabs).
+const texAsphalt = pxTex(512, 512, 1201, (P, w, h) => {
+  const N = P.noise(256, 256, 5), M = P.noise(48, 48, 3);
+  for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {                 // chip aggregate in binder, 2 px stones
+    const r = P.r(), v = r < 0.03 ? 104 + P.R(22) : r < 0.25 ? 62 + P.R(10) : 76 + P.R(18);
+    P.rect(x, y, 2, 2, [v, v, v + 3]);
   }
+  P.grime(N, 0.78, 1.12).grime(M, 0.93, 1.05);
+  // patch repairs: newer, darker, finer mix, with a tar-sealed seam
+  for (const [x, y, pw, ph] of [[60, 300, 150, 90], [330, 60, 96, 140]]) {
+    P.map(x, y, pw, ph, (i, j, c) => { const v = (c[0] - 80) * 0.4 + 62 + P.R(6); c[0] = v; c[1] = v; c[2] = v + 3; });
+    for (let i = 0; i < pw; i += 2) { P.rect(x + i, y - 1 + P.R(-1, 1), 2, 3, [32, 32, 34], 0.7); P.rect(x + i, y + ph - 2 + P.R(-1, 1), 2, 3, [32, 32, 34], 0.7); }
+    for (let j = 0; j < ph; j += 2) { P.rect(x - 1 + P.R(-1, 1), y + j, 3, 2, [32, 32, 34], 0.7); P.rect(x + pw - 2 + P.R(-1, 1), y + j, 3, 2, [32, 32, 34], 0.7); }
+  }
+  for (let k = 0; k < 7; k++) P.crack(P.R(w), P.R(h), P.R(Math.PI * 2), P.R(60, 200), 2, [34, 34, 36], 0.8, 0.05);   // cracks
+  { const cx = 380, cy = 380;                                                            // a patch of crocodile cracking
+    for (let k = 0; k < 14; k++) P.crack(cx + P.R(-40, 40), cy + P.R(-30, 30), P.R(Math.PI * 2), P.R(12, 30), 2, [36, 36, 38], 0.7, 0); }
+  for (let k = 0; k < 5; k++) P.blob(P.R(w), P.R(h), P.R(10, 26), [22, 21, 20], P.R(0.4, 0.6), 0.3, M);   // oil stains
+  for (let k = 0; k < 4; k++) P.blob(P.R(w), P.R(h), P.R(30, 60), [70, 68, 64], 0.12, 0);                    // damp / dust patches
+  for (let t = 0; t < 2; t++) {                                                          // faded skid marks (tyre pair)
+    const y0 = P.R(h), a0 = P.R(-0.3, 0.3), bend = P.R(-0.002, 0.002), x0 = P.R(w), len = P.R(160, 300);
+    for (const off of [0, 96]) for (let s = 0; s < len; s += 1) {
+      const x = x0 + s, y = y0 + off + s * a0 + s * s * bend, f = Math.sin(Math.PI * s / len);
+      if (P.r() < 0.85) P.rect(x, y, 2, 6, [26, 26, 26], 0.16 * f);
+    }
+  }
+  for (let k = 0; k < 600; k++) P.rect(P.R(w), P.R(h), 2, 2, P.pick([[150, 148, 140], [40, 40, 42], [104, 98, 90]]), P.R(0.3, 0.7));   // loose grit
 });
-const texPath = canvasTex(256, 256, (g, w, h) => {                 // 256px = 3 m of concrete footpath
-  g.fillStyle = '#c9c4b9'; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 5000; i++) { const c = 175 + Math.random() * 50 | 0; g.fillStyle = `rgba(${c},${c - 3},${c - 8},0.5)`; g.fillRect(Math.random() * w, Math.random() * h, 2, 2); }
-  g.fillStyle = '#a8a397'; g.fillRect(0, 0, w, 2); g.fillRect(0, h / 2, w, 2); g.fillRect(0, 0, 2, h); g.fillRect(w / 2, 0, 2, h);
+texAsphalt.repeat.set(3 / 8, 3 / 8);
+const texPath = pxTex(512, 512, 1202, (P, w, h) => {
+  const N = P.noise(256, 256, 5), S = 128, slab = [];
+  for (let k = 0; k < 16; k++) slab.push(P.R(0.9, 1.05));
+  for (let y = 0; y < h; y += 2) for (let x = 0; x < w; x += 2) {                 // broom-finished concrete, 2 px grain
+    const v = P.R(0.92, 1.06), f = slab[((y / S) | 0) * 4 + ((x / S) | 0)] * v;
+    P.rect(x, y, 2, 2, [198 * f, 193 * f, 183 * f]);
+  }
+  P.grime(N, 0.78, 1.06);
+  P.map(0, 0, w, h, (x, y, c) => {                                                  // dirt collects toward the joints
+    const e = Math.min(x % S, S - 1 - x % S, y % S, S - 1 - y % S), f = e < 10 ? 0.84 + e * 0.016 : 1;
+    c[0] *= f; c[1] *= f; c[2] *= f;
+  });
+  for (let k = 0; k < 4; k++) { P.rect(0, k * S, w, 2, [104, 100, 92]); P.rect(0, k * S + 2, w, 1, [214, 210, 200], 0.6); P.rect(k * S, 0, 2, h, [104, 100, 92]); P.rect(k * S + 2, 0, 1, h, [214, 210, 200], 0.6); }
+  for (let k = 0; k < 5; k++) {                                                          // cracked slabs
+    const sx = (P.R(4) | 0) * S, sy = (P.R(4) | 0) * S;
+    P.crack(sx + P.R(10, S - 10), sy + 2, P.R(1.2, 1.9), P.R(60, 140), 2, [92, 88, 80], 0.85, 0.03);
+  }
+  for (let k = 0; k < 4; k++) {                                                          // chipped slab corners
+    const cx = (P.R(4) | 0) * S, cy = (P.R(4) | 0) * S; P.blob(cx + 2, cy + 2, P.R(4, 8), [120, 116, 106], 0.8, 0.7);
+  }
+  for (let k = 0; k < 10; k++) P.blob(P.R(w), P.R(h), P.R(8, 28), P.pick([[96, 90, 78], [110, 92, 70], [70, 70, 68]]), P.R(0.12, 0.3), 0.1, N);   // spills, leaf tannin, damp
+  for (let k = 0; k < 70; k++) {                                                         // flattened chewing gum
+    const x = P.R(w), y = P.R(h), r = P.R(1.6, 3), c = P.pick([[150, 148, 142], [212, 210, 202], [120, 118, 112]]);
+    P.blob(x, y, r + 1, [70, 68, 64], 0.5, 0.6); P.blob(x, y, r, c, 0.95, 0.7);
+  }
+  for (let k = 0; k < 400; k++) P.rect(P.R(w), P.R(h), 2, 2, P.pick([[150, 146, 136], [228, 224, 214], [90, 86, 80]]), P.R(0.2, 0.5));
 });
+texPath.repeat.set(0.5, 0.5);
 const MAT = {
   asphalt: new THREE.MeshLambertMaterial({ map: texAsphalt }),
   path: new THREE.MeshLambertMaterial({ map: texPath }),
-  kerb: new THREE.MeshLambertMaterial({ color: 0xb9b4a9 }),
-  line: new THREE.MeshLambertMaterial({ color: 0xf2efe6, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  kerb: new THREE.MeshLambertMaterial({ color: 0xa8a398 }),
+  line: new THREE.MeshLambertMaterial({ color: 0xe4e0d4, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
 };
 const W1 = new THREE.Color(1, 1, 1);
 const uvW = (x, z) => [x / 3, z / 3];

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { models } from './models.js';
+import { models, pickCar } from './models.js';
 import { isTouch, toXZ } from './config.js';
 import { addToGrid, hitsBuilding } from './geom.js';
 import { scene } from './render.js';
@@ -45,7 +45,7 @@ export function decorateStreets(roads) {
   }
   if (parked.length && models.cars.length) {                     // real (Kenney) car models
     const V = models.cars, per = V.map(() => []);
-    parked.forEach((p, i) => per[(i * 7 + 3) % V.length].push(p));
+    parked.forEach((p, i) => per[pickCar(i, 3)].push(p));
     V.forEach((v, k) => {
       if (!per[k].length) return;
       const im = new THREE.InstancedMesh(v.geometry, v.materials, per[k].length);

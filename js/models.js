@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildPsxCars } from './psxcars.js';
 
 // ================= Free 3D models (Kenney Car Kit + Nature Kit, CC0) =================
 // Downloaded into assets/ by the "Bake map data" GitHub Action. If they're missing, the game
@@ -62,7 +63,10 @@ function asCar(f) {
 }
 
 export async function loadModels() {
-  const [cars, nature] = await Promise.all([index('cars'), index('nature')]);
+  // Cars: prefer the code-built PSX-style cars (js/psxcars.js); Kenney Car Kit is only a fallback.
+  let psx = null;
+  try { psx = buildPsxCars(); } catch (e) { console.warn('psxcars', e); }
+  const [cars, nature] = await Promise.all([psx ? [] : index('cars'), index('nature')]);
   // Everyday Newtown traffic: mostly sedans, SUVs and hatchbacks (names from Kenney Car Kit)
   const CAR_MIX = ['sedan', 'suv', 'hatchback-sports', 'sedan', 'van', 'suv-luxury', 'sedan-sports', 'suv', 'taxi', 'delivery'];
   const pickCars = CAR_MIX.filter(n => cars.includes(n + '.glb')).map(n => n + '.glb');
@@ -82,5 +86,15 @@ export async function loadModels() {
   if (playerName) tasks.push(load(`assets/cars/${playerName}`).then(s => { const f = flatten(s); if (f) models.player = asCar(f); }).catch(e => console.warn(e)));
   await Promise.all(tasks);
   models.cars = parkable.map(n => loadedCars[n]).filter(Boolean);     // keeps the mix's weighting (sedans/SUVs most common)
+  if (psx?.cars.length) { models.cars = psx.cars; models.player = psx.player; }
   return models;
+}
+
+// Pick a car variant index for the i-th parked car, honouring each entry's optional weight
+// (taxis and police are rarer). Deterministic so the streets look the same every load.
+export function pickCar(i, salt = 0) {
+  const V = models.cars, total = V.reduce((s, v) => s + (v.weight ?? 1), 0);
+  let x = (((i + 1) * 2654435761 + salt * 40503) >>> 0) % 10007 / 10007 * total;
+  for (let k = 0; k < V.length; k++) { x -= V[k].weight ?? 1; if (x < 0) return k; }
+  return V.length - 1;
 }

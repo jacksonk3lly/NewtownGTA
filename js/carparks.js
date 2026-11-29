@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { models } from './models.js';
+import { models, pickCar } from './models.js';
 import { isTouch, toXZ } from './config.js';
 import { addToGrid, hitsBuilding, isClosed, pointInPoly, polyArea, ring } from './geom.js';
 import { scene } from './render.js';
@@ -11,7 +11,7 @@ import { bucketGeo, obb } from './buildings.js';
 
 // ================= Surface car parks: painted stalls + parked cars =================
 // Call after buildings and street parking are on the grid (hitsBuilding sees both).
-const STALL_W = 2.5, STALL_D = 5, AISLE = 6.5, FILL = 0.75, LINE_W = 0.1, LINE_Y = 0.03;
+const STALL_W = 2.5, STALL_D = 5, AISLE = 6.5, FILL = 0.42, LINE_W = 0.1, LINE_Y = 0.03;
 const SKIP = new Set(['underground', 'multi-storey', 'rooftop', 'street_side']);   // street_side: streets.js already parks there
 const W1 = new THREE.Color(1, 1, 1);
 
@@ -158,7 +158,7 @@ function placeCars(parked) {
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
   if (models.cars.length) {                             // real (Kenney) car models, one InstancedMesh per variant
     const V = models.cars, per = V.map(() => []);
-    parked.forEach((p, i) => per[(i * 5 + 1) % V.length].push(p));
+    parked.forEach((p, i) => per[pickCar(i, 1)].push(p));
     V.forEach((v, k) => {
       if (!per[k].length) return;
       const im = new THREE.InstancedMesh(v.geometry, v.materials, per[k].length);
