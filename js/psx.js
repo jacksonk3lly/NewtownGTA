@@ -16,7 +16,7 @@ const touch = (() => { try { return matchMedia('(pointer:coarse)').matches; } ca
 export const LEVELS = [240, 320, 360, 480];
 const savedLevel = +store.get('psxLevel');
 export const psxPrefs = {
-  on: store.get('psx') !== '0',                                   // default ON
+  on: store.get('psx2') !== '0',                                   // default ON
   level: LEVELS.includes(savedLevel) ? LEVELS.indexOf(savedLevel) : (touch ? 1 : 2),
 };
 
@@ -26,7 +26,7 @@ const U = {
   psxSnap: { value: new THREE.Vector2(0, 0) },   // snap grid in clip-space "pixels"; 0 = off
   psxAffine: { value: 0 },                       // 0 = perspective-correct, 1 = full PS1 affine
 };
-const opts = { snap: 1.0, affine: 0.4 };          // snap: grid = render target px / snap; >1 = coarser
+const opts = { snap: 1.0, affine: 0 };   // affine wobble off: 'noperspective' isn't allowed in WebGL's GLSL ES 3.00          // snap: grid = render target px / snap; >1 = coarser
 let affineOK = true;                              // noperspective needs GLSL ES 3.00 (WebGL2)
 
 // ---------- textures ----------
@@ -161,14 +161,14 @@ void main() {
  * pipeline.render(scene, camera) replaces renderer.render(scene, camera).
  */
 export function createPSX(renderer, { scene = null, bindKeys = true } = {}) {
-  affineOK = renderer.capabilities?.isWebGL2 !== false;
+  affineOK = false;   // see opts.affine
   maxAniso = Math.max(maxAniso, renderer.capabilities?.getMaxAnisotropy?.() ?? 1);
   const rt = new THREE.WebGLRenderTarget(4, 4, {
     minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, generateMipmaps: false, depthBuffer: true,
   });
   // 8-bit sRGB storage: shaders write linear, GPU encodes on write and decodes on read,
   // so darks keep their precision. (WebGL1 has no sRGB render targets: stay linear.)
-  rt.texture.colorSpace = affineOK ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace;
+  rt.texture.colorSpace = renderer.capabilities?.isWebGL2 !== false ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace;
 
   const mat = new THREE.ShaderMaterial({
     vertexShader: BLIT_VS, fragmentShader: BLIT_FS, depthTest: false, depthWrite: false, toneMapped: false,
@@ -207,7 +207,7 @@ export function createPSX(renderer, { scene = null, bindKeys = true } = {}) {
     scene.fog.near = psxPrefs.on ? Math.min(fog.near, 90) : fog.near;
     scene.fog.far = psxPrefs.on ? Math.min(fog.far, 650) : fog.far;
   }
-  const changed = () => { store.set('psx', psxPrefs.on ? '1' : '0'); store.set('psxLevel', String(LEVELS[psxPrefs.level])); listeners.forEach(f => f(api)); };
+  const changed = () => { store.set('psx2', psxPrefs.on ? '1' : '0'); store.set('psxLevel', String(LEVELS[psxPrefs.level])); listeners.forEach(f => f(api)); };
 
   const api = {
     get enabled() { return psxPrefs.on; },

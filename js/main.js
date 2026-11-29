@@ -37,7 +37,7 @@ function checkShaders() {
   const progs = renderer.info.programs, bad = Array.isArray(progs) && progs.some(p => p && p.diagnostics && p.diagnostics.runnable === false);
   if (bad && psxPrefs.on) {
     let tried = false; try { tried = sessionStorage.getItem('psxFallback') === '1'; sessionStorage.setItem('psxFallback', '1'); } catch {}
-    try { localStorage.setItem('psx', '0'); } catch {}
+    try { localStorage.setItem('psx2', '0'); } catch {}
     console.error('PSX shaders failed — falling back to normal rendering');
     if (!tried) location.reload();
   }
