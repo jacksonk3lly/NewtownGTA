@@ -57,28 +57,128 @@ function strip(b, s0, s1, offA, offB, liftA, liftB = liftA) {
   tri(b, A, C, D, uvW(A[0], A[2]), uvW(C[0], C[2]), uvW(D[0], D[2]), W1);
 }
 
+// ---- Spatial index of road pieces, used to keep footpaths off any asphalt ----
+const GC = 12, gkey = (i, j) => i * 100003 + j;
+function makeIndex() {
+  const cells = new Map();
+  return {
+    add(item, x0, z0, x1, z1) {
+      for (let i = Math.floor(x0 / GC); i <= Math.floor(x1 / GC); i++) for (let j = Math.floor(z0 / GC); j <= Math.floor(z1 / GC); j++) {
+        const k = gkey(i, j); let c = cells.get(k); if (!c) cells.set(k, c = []); c.push(item);
+      }
+    },
+    at: (x, z) => cells.get(gkey(Math.floor(x / GC), Math.floor(z / GC))) ?? [],
+  };
+}
+function segDist(x, z, ax, az, bx, bz) {
+  const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz;
+  const t = L2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2)) : 0;
+  return Math.hypot(x - ax - dx * t, z - az - dz * t);
+}
+// Point strictly inside polygon pts by more than `m` metres
+function insideBy(x, z, pts, m) {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, zi] = pts[i], [xj, zj] = pts[j];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) inside = !inside;
+  }
+  if (!inside) return false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) if (segDist(x, z, pts[j][0], pts[j][1], pts[i][0], pts[i][1]) < m) return false;
+  return true;
+}
+const off2 = (smp, off) => [smp.x + smp.nx * off, smp.z + smp.nz * off];
+const bbox = pts => [Math.min(...pts.map(p => p[0])), Math.min(...pts.map(p => p[1])), Math.max(...pts.map(p => p[0])), Math.max(...pts.map(p => p[1]))];
+
 export function buildRoadMeshes(roads) {
   const B = { asphalt: { p: [], n: [], u: [], c: [] }, path: { p: [], n: [], u: [], c: [] }, kerb: { p: [], n: [], u: [], c: [] }, line: { p: [], n: [], u: [], c: [] } };
   const drive = roads.filter(w => !FOOT.has(w.tags.highway) && w.tags.highway !== 'track' && !w.tags.bridge && !w.tags.tunnel);
-  // Junctions: nodes shared by 2+ drivable roads. Footpaths and kerbs stop short of them.
+  const R = drive.map(w => {
+    const t = w.tags.highway, pts = w.geometry.map(p => toXZ(p.lat, p.lon));
+    return { w, t, hw: (ROAD_W[t] ?? 5) / 2, pts, sm: samples(pts) };
+  });
+  // Ways that simply continue each other (meet end-to-end, nearly straight) form one "street" group;
+  // a junction is a node where 2+ different groups meet.
+  const par = R.map((_, i) => i), find = i => par[i] === i ? i : (par[i] = find(par[i]));
   const key = p => p.lat.toFixed(7) + ',' + p.lon.toFixed(7), at = new Map();
-  for (const w of drive) for (const p of w.geometry) {
-    const k = key(p); if (!at.has(k)) at.set(k, { ids: new Set(), w: 0, p });
-    const j = at.get(k); j.ids.add(w.id); j.w = Math.max(j.w, ROAD_W[w.tags.highway] ?? 5);
+  R.forEach((r, i) => r.w.geometry.forEach((p, k) => {
+    const kk = key(p); if (!at.has(kk)) at.set(kk, { p, list: [] });
+    at.get(kk).list.push({ i, end: k === 0 ? 0 : k === r.pts.length - 1 ? 1 : -1 });
+  }));
+  const awayDir = (r, end) => {
+    const n = r.pts.length, [a, b] = end === 0 ? [r.pts[0], r.pts[1]] : [r.pts[n - 1], r.pts[n - 2]];
+    const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz) || 1; return [dx / L, dz / L];
+  };
+  for (const { list } of at.values()) {
+    const ends = list.filter(e => e.end >= 0);
+    for (let a = 0; a < ends.length; a++) for (let b = a + 1; b < ends.length; b++) {
+      if (ends[a].i === ends[b].i) continue;
+      const da = awayDir(R[ends[a].i], ends[a].end), db = awayDir(R[ends[b].i], ends[b].end);
+      if (da[0] * db[0] + da[1] * db[1] < -0.85) par[find(ends[a].i)] = find(ends[b].i);
+    }
   }
-  const junctions = [...at.values()].filter(j => j.ids.size > 1).map(j => { const [x, z] = toXZ(j.p.lat, j.p.lon); return { x, z, r: j.w / 2 + FOOTPATH + 1 }; });
+  R.forEach((r, i) => { r.g = find(i); });
+  const junctions = [];
+  for (const { p, list } of at.values()) {
+    if (new Set(list.map(e => R[e.i].g)).size < 2) continue;
+    const [x, z] = toXZ(p.lat, p.lon), r = Math.max(...list.map(e => R[e.i].hw)) + 0.5;
+    junctions.push({ x, z, r });
+  }
   const nearJunction = (x, z) => junctions.some(j => Math.abs(j.x - x) < j.r && Math.abs(j.z - z) < j.r && Math.hypot(j.x - x, j.z - z) < j.r);
 
-  for (const w of drive) {
-    const t = w.tags.highway, hw = (ROAD_W[t] ?? 5) / 2, sm = samples(w.geometry.map(p => toXZ(p.lat, p.lon)));
-    const hasPath = t !== 'service' && t !== 'living_street', lined = hw * 2 >= 10;
-    for (let i = 1; i < sm.length; i++) {
-      const s0 = sm[i - 1], s1 = sm[i];
-      strip(B.asphalt, s0, s1, -hw, hw, LIFT);
+  // Index: every drivable centreline segment (half-width + group) and every asphalt quad as drawn
+  const idx = makeIndex(), placed = makeIndex();
+  R.forEach((r, ri) => {
+    for (let i = 1; i < r.pts.length; i++) {
+      const [ax, az] = r.pts[i - 1], [bx, bz] = r.pts[i], m = r.hw + 0.3;
+      idx.add({ seg: [ax, az, bx, bz], hw: r.hw, g: r.g }, Math.min(ax, bx) - m, Math.min(az, bz) - m, Math.max(ax, bx) + m, Math.max(az, bz) + m);
+    }
+    for (let i = 1; i < r.sm.length; i++) {
+      const q = [off2(r.sm[i - 1], -r.hw), off2(r.sm[i - 1], r.hw), off2(r.sm[i], r.hw), off2(r.sm[i], -r.hw)];
+      idx.add({ quad: q, g: r.g, ri, i }, ...bbox(q));
+    }
+  });
+  // Would this footpath point sit on any asphalt (or on a footpath already laid by another road)?
+  const blocked = (x, z, r, ri, i) => {
+    for (const it of idx.at(x, z)) {
+      if (it.seg) { if (it.g !== r.g && segDist(x, z, ...it.seg) < it.hw + 0.3) return true; }
+      else if (it.g === r.g && !(it.ri === ri && it.i === i) && insideBy(x, z, it.quad, 0.1)) return true;
+    }
+    for (const it of placed.at(x, z)) if ((it.ri !== ri || Math.abs(it.i - i) > 2) && insideBy(x, z, it.quad, 0.15)) return true;
+    return false;
+  };
+
+  // Asphalt + centre lines
+  for (const r of R) {
+    const lined = r.hw * 2 >= 10;
+    for (let i = 1; i < r.sm.length; i++) {
+      const s0 = r.sm[i - 1], s1 = r.sm[i];
+      strip(B.asphalt, s0, s1, -r.hw, r.hw, LIFT);
       if (lined && ((s0.s + s1.s) / 2) % DASH_CYCLE < DASH_ON) strip(B.line, s0, s1, -0.07, 0.07, LIFT + 0.01);
-      if (!hasPath || nearJunction((s0.x + s1.x) / 2, (s0.z + s1.z) / 2)) continue;
+    }
+  }
+  // Footpaths + kerbs, widest roads first so main streets keep continuous footpaths at corners
+  const order = R.map((r, ri) => ri).sort((a, b) => R[b].hw - R[a].hw || R[a].w.id - R[b].w.id);
+  for (const ri of order) {
+    const r = R[ri], hw = r.hw;
+    if (r.t === 'service' || r.t === 'living_street') continue;
+    for (let i = 1; i < r.sm.length; i++) {
+      const s0 = r.sm[i - 1], s1 = r.sm[i];
+      if (nearJunction((s0.x + s1.x) / 2, (s0.z + s1.z) / 2)) continue;
+      const dx = s1.x - s0.x, dz = s1.z - s0.z, L2 = dx * dx + dz * dz || 1;
       for (const side of [1, -1]) {
         const e = hw * side, o = (hw + FOOTPATH) * side;
+        // Inner side of a tight bend: the outer footpath edge folds back (radius < ~hw + FOOTPATH)
+        const a = off2(s0, o), b = off2(s1, o);
+        if (((b[0] - a[0]) * dx + (b[1] - a[1]) * dz) / L2 < 0.1) continue;
+        let hit = false;
+        for (const v of [hw + 0.1, hw + FOOTPATH / 3, hw + FOOTPATH * 2 / 3, hw + FOOTPATH - 0.05]) {
+          const p0 = off2(s0, v * side), p1 = off2(s1, v * side);
+          for (const u of [0, 0.25, 0.5, 0.75, 1]) if (blocked(p0[0] + (p1[0] - p0[0]) * u, p0[1] + (p1[1] - p0[1]) * u, r, ri, i)) { hit = true; break; }
+          if (hit) break;
+        }
+        if (hit) continue;
+        const q = [off2(s0, e), off2(s0, o), off2(s1, o), off2(s1, e)];
+        placed.add({ quad: q, ri, i }, ...bbox(q));
         strip(B.path, s0, s1, side > 0 ? e : o, side > 0 ? o : e, LIFT + KERB);       // raised footpath
         const k0 = P(s0, e, LIFT), k1 = P(s1, e, LIFT);                                 // kerb face
         const k2 = [k1[0], k1[1] + KERB, k1[2]], k3 = [k0[0], k0[1] + KERB, k0[2]];

@@ -16,6 +16,7 @@ import { buildRoadMeshes } from './roadmesh.js';
 import { groundTexture, indexRoads, nearestStreet, spawn, terrainMesh } from './roads.js';
 import { decorateShops } from './shops.js';
 import { decorateStreets } from './streets.js';
+import { fillCarparks } from './carparks.js';
 import { heightAt, loadTerrain } from './terrain.js';
 import { makeTrees } from './trees.js';
 
@@ -67,6 +68,7 @@ try {
   emitBuildings(recs);
   decorateShops(recs);
   decorateStreets(roads);
+  fillCarparks(ways);
   makeTrees(els, lidarTrees);
   buildMap(ways, pois);
   if (spawn) Object.assign(state, spawn);
