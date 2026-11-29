@@ -288,6 +288,11 @@ function paintBody(shape, look) {
     const [ca, cb] = look.chequer, h = 0.13, y0 = 0.52;
     for (let d = 0.05, j = 0; d < sp.L - 0.05; d += 0.13, j++) for (let r = 0; r < 2; r++) rect(SD(d, y0 + r * h / 2), SD(Math.min(d + 0.13, sp.L - 0.05), y0 + (r + 1) * h / 2), (j + r) % 2 ? ca : cb);
   }
+  if (look.police) {                                                              // NZ Police: blue POLICE on the front doors, above the Battenburg band
+    const [ta, tb] = [SD(sp.doors[0] + 0.12, 0.70), SD(sp.doors[1] - 0.10, 0.70)];
+    g.save(); g.fillStyle = '#16367f'; g.font = 'bold 15px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText('POLICE', (ta[0] + tb[0]) / 2, ta[1]); g.restore();
+  }
   // side windows
   const [gA, gC] = sp.glass, wp = [];
   for (let d = gA; d <= gC + 1e-6; d += 0.05) wp.push([d, Math.max(r4At(d) - 0.03, at(d).yS + 0.035)]);
@@ -385,7 +390,10 @@ function paintBody(shape, look) {
     rect(ga, gb, '#131517'); for (let yy = Math.min(ga[1], gb[1]) + 2; yy < Math.max(ga[1], gb[1]) - 1; yy += ute ? 5 : 3) line(Math.min(ga[0], gb[0]) + 1, yy, Math.max(ga[0], gb[0]) - 1, yy, ute ? '#8e9396' : '#3a3e42');
     if (ute) { const [cx, cy] = FR(0, (y - 0.24 + y - 0.045) / 2); g.fillStyle = '#9ca1a4'; g.fillRect(cx - 1, Math.min(ga[1], gb[1]), 2, Math.abs(gb[1] - ga[1])); }
     line(...FR(-W, y - 0.015), ...FR(W, y - 0.015), gap);                       // bonnet lip
-    if (look.police) for (const sx of [-1, 1]) rect(FR(sx * 0.14, y - 0.12), FR(sx * 0.26, y - 0.08), sx < 0 ? '#d02020' : '#2a56d8');
+    if (look.police) {                                                          // grille lights + Battenburg bumper strip
+      for (const sx of [-1, 1]) rect(FR(sx * 0.14, y - 0.12), FR(sx * 0.26, y - 0.08), sx < 0 ? '#d02020' : '#2a56d8');
+      for (let x = -W + 0.02, j = 0; x < W - 0.02; x += 0.10, j++) for (let r = 0; r < 2; r++) rect(FR(x, yb + 0.20 + r * 0.04), FR(Math.min(x + 0.10, W - 0.02), yb + 0.24 + r * 0.04), (j + r) % 2 ? look.chequer[0] : look.chequer[1]);
+    }
     plate(g, ...FR(0, yb + 0.155), look.plate, dirt);
     for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(40,35,25,${R() * 0.6})`; g.fillRect(FR(-W, 0)[0] + R() * W * 248, FR(0, yb + R() * (y - yb))[1], 1, 1); }   // bugs/grit
   }
@@ -417,6 +425,10 @@ function paintBody(shape, look) {
         for (let t = .3; t < 1; t += .3) line(...RR(xa + sx * .12, lerp(y0, y1, t)), ...RR(xb, lerp(y0, y1, t)), '#cf3a2e');
       }
       rect(RR(-0.34, y - 0.15), RR(0.34, y - 0.06), '#2b0d10');                   // garnish (no badge)
+      if (look.police) {                                                        // rear: POLICE + Battenburg strip
+        { const [cx, cy] = RR(0, y - 0.105); g.save(); g.fillStyle = '#ececea'; g.fillRect(cx - 40, cy - 9, 80, 18); g.fillStyle = '#16367f'; g.font = 'bold 15px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('POLICE', cx, cy + 1); g.restore(); }
+        for (let x = -W + 0.02, j = 0; x < W - 0.02; x += 0.10, j++) for (let r = 0; r < 2; r++) rect(RR(x, yb + 0.04 + r * 0.04), RR(Math.min(x + 0.10, W - 0.02), yb + 0.08 + r * 0.04), (j + r) % 2 ? look.chequer[0] : look.chequer[1]);
+      }
       plate(g, ...RR(0, Math.max(yb + 0.16, y - 0.27)), look.plate, dirt);
     }
     line(...RR(-W + 0.05, y - 0.005), ...RR(W - 0.05, y - 0.005), gap);
