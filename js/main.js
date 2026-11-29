@@ -13,6 +13,7 @@ import { hitsBuilding } from './geom.js';
 import { buildMap, drawBig, drawMini, mapOpen } from './map.js';
 import { camera, renderer, scene, sun } from './render.js';
 import { buildRoadMeshes } from './roadmesh.js';
+import { groundMesh, indexRoadAreas } from './ground.js';
 import { groundTexture, indexRoads, nearestStreet, spawn, terrainMesh } from './roads.js';
 import { decorateShops } from './shops.js';
 import { decorateStreets } from './streets.js';
@@ -58,7 +59,8 @@ try {
   await new Promise(r => setTimeout(r, 30));
   const ways = els.filter(e => e.type === 'way' && e.geometry && e.tags);
   const maxTex = Math.min(renderer.capabilities.maxTextureSize, isTouch ? 2048 : 4096);
-  terrainMesh(IN, 4, 0, new THREE.MeshLambertMaterial({ map: groundTexture(ways, maxTex) }));
+  indexRoadAreas(ways.filter(w => w.tags.highway));
+  groundMesh(IN, 4, 0, new THREE.MeshLambertMaterial({ map: groundTexture(ways, maxTex) }));
   terrainMesh(OUT, 20, -0.8, new THREE.MeshLambertMaterial({ color: 0x567a3e }));
   const roads = ways.filter(w => w.tags.highway);
   indexRoads(roads);
