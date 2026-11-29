@@ -102,7 +102,7 @@ export const SKIP_AMENITY = new Set(['bench', 'parking', 'bicycle_parking', 'mot
   'atm', 'grit_bin', 'bbq', 'waste_disposal', 'loading_dock', 'fountain', 'car_sharing', 'parking_space', 'bus_station']);
 // Colours are a best guess at each place's look — tweak freely. No logos, just names.
 export function brandStyle(name, t) {
-  if (/countdown|woolworths/i.test(name)) return { wall: '#eef1ec', sign: '#178841', text: '#ffffff' };
+  if (/countdown|woolworth/i.test(name)) return { wall: '#eef1ec', sign: '#178841', text: '#ffffff' };
   if (/new world/i.test(name)) return { wall: '#f2ede5', sign: '#d52b1e', text: '#ffffff' };
   if (/mcdonald/i.test(name)) return { sign: '#d52b1e', text: '#ffc72c' };
   if (/mexic|taco|burrito/i.test(name) || /mexican/.test(t.cuisine || '')) return { wall: '#f3c13a', sign: '#2f7d4a', text: '#fff4cc' };

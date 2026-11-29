@@ -22,9 +22,36 @@ export function detailBucket(key, x, z) {
   if (!c) chunks.set(ck, c = { i, j, b: {}, group: null });
   return c.b[key] || (c.b[key] = { p: [], n: [], u: [], c: [] });
 }
+// Coarse always-visible buckets for building shells (walls/roofs/windows): one mesh per key per SCELL
+// cell, so thousands of houses cost few draw calls but are still frustum-culled. Same material keys
+// as detailBucket (registerDetailMaterial). Flushed by flushDetail().
+export const SCELL = 400;
+const shells = new Map();
+export function shellBucket(key, x, z) {
+  const ck = Math.floor(x / SCELL) + ',' + Math.floor(z / SCELL);
+  let c = shells.get(ck);
+  if (!c) shells.set(ck, c = {});
+  return c[key] || (c[key] = { p: [], n: [], u: [], c: [] });
+}
+function flushShells() {
+  let tris = 0;
+  for (const c of shells.values()) for (const key in c) {
+    const b = c[key], mat = mats.get(key);
+    if (!b.p.length || !mat) continue;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(b.p, 3));
+    geo.setAttribute('normal', new THREE.Float32BufferAttribute(b.n, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(b.u, 2));
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(b.c, 3));
+    const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.receiveShadow = true; scene.add(m);
+    tris += b.p.length / 9;
+  }
+  shells.clear();
+  return tris;
+}
 let groups = [];
 export function flushDetail() {
-  let tris = 0;
+  let tris = flushShells();
   for (const c of chunks.values()) {
     const g = new THREE.Group();
     g.userData.cx = (c.i + 0.5) * DCELL; g.userData.cz = (c.j + 0.5) * DCELL;
