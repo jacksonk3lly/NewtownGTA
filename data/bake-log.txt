@@ -1,36 +1,22 @@
-curl: (22) The requested URL returned error: 406
 Traceback (most recent call last):
   File "<string>", line 1, in <module>
     import json;d=json.load(open('raw.json'));assert len(d['elements'])>1000, len(d['elements']);json.dump(d,open('data/newtown-osm.json','w'),separators=(',',':'))
-                  ~~~~~~~~~^^^^^^^^^^^^^^^^^^
-  File "/usr/lib/python3.14/json/__init__.py", line 298, in load
-    return loads(fp.read(),
-        cls=cls, object_hook=object_hook,
-        parse_float=parse_float, parse_int=parse_int,
-        parse_constant=parse_constant, object_pairs_hook=object_pairs_hook, **kw)
-  File "/usr/lib/python3.14/json/__init__.py", line 352, in loads
-    return _default_decoder.decode(s)
-           ~~~~~~~~~~~~~~~~~~~~~~~^^^
-  File "/usr/lib/python3.14/json/decoder.py", line 345, in decode
-    obj, end = self.raw_decode(s, idx=_w(s, 0).end())
-               ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^
-  File "/usr/lib/python3.14/json/decoder.py", line 363, in raw_decode
-    raise JSONDecodeError("Expecting value", s, err.value) from None
-json.decoder.JSONDecodeError: Expecting value: line 1 column 1 (char 0)
+                                                         ~^^^^^^^^^^^^
+KeyError: 'elements'
 cars: already present
 nature: already present
 5.6M	assets/cars
 3.6M	assets/nature
-14:19:51 5392 buildings
-14:19:51 https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/wellington-city_2025/dem_1m/2193/collection.json: 12 items
-14:19:52   1 tiles overlap Newtown
-14:19:52 https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/wellington-city_2025/dsm_1m/2193/collection.json: 12 items
-14:19:53   1 tiles overlap Newtown
-14:19:53 reading wellington-city_2025: 1 DEM + 1 DSM tiles
-14:19:57   coverage now 100.0%
-14:19:58 https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/wellington_2025_0.075m/rgb/2193/collection.json: 505 items
-14:20:05   16 tiles overlap Newtown
-14:20:05 reading aerial wellington_2025_0.075m: 16 tiles at 0.3 m
-14:20:21 heights for 5392 buildings, colours for 5228
-14:20:22 ground grid 754x1059
-14:20:22 8035 trees
+14:22:28 5392 buildings
+14:22:28 https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/wellington-city_2025/dem_1m/2193/collection.json: 12 items
+14:22:29   1 tiles overlap Newtown
+14:22:29 https://nz-elevation.s3.ap-southeast-2.amazonaws.com/wellington/wellington-city_2025/dsm_1m/2193/collection.json: 12 items
+14:22:30   1 tiles overlap Newtown
+14:22:30 reading wellington-city_2025: 1 DEM + 1 DSM tiles
+14:22:35   coverage now 100.0%
+14:22:36 https://nz-imagery.s3.ap-southeast-2.amazonaws.com/wellington/wellington_2025_0.075m/rgb/2193/collection.json: 505 items
+14:22:45   16 tiles overlap Newtown
+14:22:45 reading aerial wellington_2025_0.075m: 16 tiles at 0.3 m
+14:23:02 heights for 5392 buildings, colours for 5228
+14:23:02 ground grid 754x1059
+14:23:02 8035 trees
